@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apex Drive 3D — KTX2 textures (dev)</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}</style>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three';
+      import { initTextures, loadPbrSet, textureStats } from '/src/assets/textures.ts';
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(innerWidth, innerHeight);
+      document.body.appendChild(renderer.domElement);
+      initTextures(renderer);
+      const scene = new THREE.Scene();
+      scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x403830, 1.2));
+      const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-3, 4, 2); scene.add(sun);
+      const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
+      cam.position.set(0, 2.2, 3.2); cam.lookAt(0, 0, -0.6);
+      const sets = [['asphalt_track', '2k', 2], ['leafy_grass', '1k', 3], ['rock_face', '1k', 2]];
+      sets.forEach(([dir, res, rep], i) => {
+        const t = loadPbrSet(dir, res, { repeat: rep, anisotropy: 8 });
+        const m = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, aoMap: t.arm, roughnessMap: t.arm, metalnessMap: t.arm, roughness: 1, metalness: 1 });
+        const g = new THREE.PlaneGeometry(1.9, 4); g.rotateX(-Math.PI / 2);
+        const mesh = new THREE.Mesh(g, m); mesh.position.x = (i - 1) * 2; scene.add(mesh);
+      });
+      THREE.DefaultLoadingManager.onLoad = () => { document.body.dataset.loaded = '1'; };
+      renderer.setAnimationLoop(() => renderer.render(scene, cam));
+      window.__tex = { stats: () => ({ ...textureStats }), mem: () => renderer.info.memory.textures };
+    </script>
+  </body>
+</html>
