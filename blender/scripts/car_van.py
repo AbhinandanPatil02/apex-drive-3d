@@ -79,8 +79,10 @@ def _trim(spec, M, body, col, hood=None):
     out = _orig_trim(spec, M, body, col, hood)
     y = lambda v: -L / 2 + v * L  # noqa: E731  station -> Blender Y
     seam = 0.012
+    far = spec.get("_lod", 0) > 0  # LOD1 (remote cars): seams in fewer, longer pieces (brief: LOD1 ~10-15k tris)
+    pieces = 3 if far else 10
 
-    def vline(yy, z0, z1, n=10):  # vertical seam in short pieces so it follows the body's curvature
+    def vline(yy, z0, z1, n=pieces):  # vertical seam in short pieces so it follows the body's curvature
         return [(yy, yy + seam, z0 + (z1 - z0) * i / n, z0 + (z1 - z0) * i / n,
                  z0 + (z1 - z0) * (i + 1) / n + 0.002, z0 + (z1 - z0) * (i + 1) / n + 0.002, 0.0) for i in range(n)]
 
@@ -106,7 +108,8 @@ def _trim(spec, M, body, col, hood=None):
     back = [(-0.50, 0.50, 0.40, 0.40, 0.40 + seam, 0.40 + seam, 0.0),
             (-0.12, 0.12, 0.82, 0.82, 0.85, 0.85, 0.4)]
     for xx in (-0.50, 0.50 - seam):  # hatch sides, in pieces (the back is gently domed)
-        back += [(xx, xx + seam, z, z, z + 0.072, z + 0.072, 0.0) for z in [0.40 + 0.07 * i for i in range(10)]]
+        dz = 0.7 / pieces
+        back += [(xx, xx + seam, z, z, z + dz + 0.002, z + dz + 0.002, 0.0) for z in [0.40 + dz * i for i in range(pieces)]]
     out.append(car_lib.patch("HatchSeam", spec, body, back, M["trim"], col, 1, offset=0.002))
     return out
 
