@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { DEFAULT_BINDINGS, Keyboard, type Action } from '../controls/Keyboard.ts';
+import { TouchControls } from '../controls/Touch.ts';
 import { CameraRig, CAMERA_LABELS, type CameraMode } from '../camera/CameraRig.ts';
 import { Car } from '../vehicles/Car.ts';
 import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
@@ -28,6 +29,7 @@ export class Game {
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
+  private touch: TouchControls;
   private hud: Hud;
   private menu!: PauseMenu;
   readonly settings: Settings = loadSettings();
@@ -65,7 +67,10 @@ export class Game {
     for (const [a, codes] of Object.entries(this.settings.bindings)) {
       if (a in DEFAULT_BINDINGS && Array.isArray(codes)) this.keys.bindings[a as Action] = [...codes];
     }
+    this.touch = new TouchControls(document.body);
+    this.touch.show(TouchControls.wanted());
     this.hud = new Hud(container, () => this.setPaused(!this.paused));
+    this.hud.setTouchLayout(TouchControls.wanted());
     this.buildOverlays();
     window.addEventListener('resize', this.resize);
     this.resize();
@@ -111,7 +116,9 @@ export class Game {
       this.renderer.domElement.focus();
     }
     this.audio.setPaused(p);
+    this.touch.enabled = !p;
     this.keys.takePresses(); // drop anything pressed while the menu was open
+    this.touch.takePresses();
   }
 
   /** Back to the grid, lap timing cleared. */
@@ -228,7 +235,7 @@ export class Game {
   }
 
   private readInput(dt: number) {
-    const k = this.keys;
+    const k = { isDown: (a: Action) => this.keys.isDown(a) || this.touch.isDown(a) };
     const approach = (cur: number, target: number, up: number, down: number) =>
       target > cur ? Math.min(target, cur + up * dt) : Math.max(target, cur - down * dt);
     this.input.throttle = approach(this.input.throttle, k.isDown('accelerate') ? 1 : 0, 5, 10);
@@ -236,7 +243,7 @@ export class Game {
     this.input.steer = (k.isDown('left') ? 1 : 0) - (k.isDown('right') ? 1 : 0);
     this.input.handbrake = k.isDown('handbrake');
     this.input.boost = k.isDown('boost');
-    for (const { action, shift } of k.takePresses()) {
+    for (const { action, shift } of [...this.keys.takePresses(), ...this.touch.takePresses()]) {
       if (action === 'pause') this.setPaused(true);
       else if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
@@ -281,6 +288,7 @@ export class Game {
     this.lights.indR = phase && (this.indicator === 'right' || this.indicator === 'hazard');
     this.car.model.setLights(this.lights);
     this.lighting.setHeadlights(this.lights.head);
+    this.touch.setLights({ head: this.lights.head, indL: this.indicator === 'left', indR: this.indicator === 'right', hazard: this.indicator === 'hazard' });
   }
 
   private frame = (now: number) => {

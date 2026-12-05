@@ -27,6 +27,8 @@ const css = `
 .hud{position:fixed;inset:0;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f5;user-select:none}
 .hud .panel{background:rgba(9,11,15,.52);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.07);border-radius:14px}
 .hud .speedo{position:absolute;right:18px;bottom:18px;width:210px;height:210px}
+.hud.touch .pause,.hud.touch .icons{display:none}
+.hud.touch .speedo{right:auto;left:50%;bottom:8px;transform:translateX(-50%) scale(.7);transform-origin:50% 100%}
 .hud .speedo svg{position:absolute;inset:0}
 .hud .speed{position:absolute;left:0;right:0;top:66px;text-align:center;font-size:56px;font-weight:650;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
 .hud .unit{position:absolute;left:0;right:0;top:124px;text-align:center;font-size:11px;letter-spacing:.18em;color:#9aa4b1}
@@ -94,6 +96,11 @@ export class Hud {
   private fps = 0;
   private last = { speed: -1, gear: '', rpm: -1 };
   showFps = false;
+
+  /** Phone layout: the touch overlay has its own pause + light buttons, the speedometer moves between the thumbs. */
+  setTouchLayout(on: boolean) {
+    this.root.classList.toggle('touch', on);
+  }
 
   constructor(parent: HTMLElement, onPause: () => void) {
     if (!document.getElementById('hud-css')) {

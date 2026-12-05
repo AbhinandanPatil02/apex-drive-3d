@@ -1,6 +1,6 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M3 done, M4 ~85%** (~40% of total work). Estimate remaining: ~22–32 working hours across M4–M9.
+Overall: **M0–M4 done** (~45% of total work). Estimate remaining: ~20–30 working hours across M5–M9.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
@@ -8,7 +8,7 @@ Overall: **M0–M3 done, M4 ~85%** (~40% of total work). Estimate remaining: ~22
 | M1 | First drivable slice (sports car GLB, test track, Three.js scene, Rapier vehicle, keyboard) | ✅ Done 2026-12-05 | — |
 | M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
 | M3 | Full environment + supercar + sedan | ✅ Done 2026-12-05 | — |
-| M4 | Lights, HUD, settings, audio | ⏳ HUD, pause, settings, lights, audio done; touch controls wiring left | ~1 h |
+| M4 | Lights, HUD, settings, audio | ✅ Done 2026-12-05 | — |
 | M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
 | M7 | Racing (server-validated) | ⬜ | 3–5 h |
@@ -182,7 +182,7 @@ V / `?car=` switching; car meshes merged by material (~20 draws per car). Tyre f
 the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat sheet (6301764);
 `tests/tyres-ground.spec.ts` checks every tyre is within 3 cm of the visible ground.
 
-## M4 — Lights, HUD, settings, audio ⏳ (50d868d)
+## M4 — Lights, HUD, settings, audio ✅ (50d868d, ca0197f, touch wiring)
 **Done**
 - **HUD** (`src/ui/Hud.ts`): speedometer with rpm arc + redline, gear D1–6/R/N, nitro, OFF-ROAD warning,
   lap box (lap, time, best, last, position slot for races), SVG minimap (roads, start line, heading arrow),
@@ -202,8 +202,11 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
 - Tests: `m4-hud-menu.spec.ts` (HUD values and icons, pause freezes the car, restart, settings survive a reload,
   rebinding headlights to K works). Full suite 18/18, physics 38, checkpoints 15.
 
-**Left:** wire the mobile touch controls (`src/controls/Touch.ts`, being built in the parallel session along with
-the car-select screen `src/ui/CarSelect.ts` for M5) into Game.
+- **Touch controls** (`src/controls/Touch.ts`, parallel session): steer buttons left, pedals/handbrake/nitro right,
+  light/indicator/camera/pause row on top, multi-touch, 56 px targets, landscape prompt; on when the pointer is
+  coarse or `?touch=1`. On phones the HUD hides its own pause button and light icons and puts a smaller speedometer
+  between the thumbs. `m4-touch-game.spec.ts` drives the car by touch in the real game. Full suite 24/24.
+- Car-select screen (`src/ui/CarSelect.ts`, parallel session) is built and tested; it gets wired in with the M5 menus.
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
