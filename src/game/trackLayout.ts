@@ -61,6 +61,9 @@ export interface Pad {
 }
 const PAD_BLEND = 3;
 
+/** Rendered road strips sit this far above the road samples (circuit, other roads): physics matches it. */
+export const ROAD_LIFT = [0.02, 0.015];
+
 /** One road: centreline spline in XZ plus 1 m samples carrying the (smoothed) road height. */
 export class Road {
   readonly id: string;
@@ -140,6 +143,21 @@ export class Road {
   }
 
   /** left-of-travel unit vector at sample i */
+  /** Road surface height at (x, z) near sample i: linear between the two samples either side of the point. */
+  surfaceY(i: number, x: number, z: number) {
+    const n = this.samples.length;
+    const p = this.samples[i];
+    const t = this.tangents[i];
+    const along = (x - p.x) * t.x + (z - p.z) * t.z;
+    let j = along >= 0 ? i + 1 : i - 1;
+    if (this.closed) j = (j + n) % n;
+    else if (j < 0 || j >= n) return p.y;
+    const q = this.samples[j];
+    const seg = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+    const f = Math.min(1, Math.abs(along) / seg);
+    return p.y + (q.y - p.y) * f;
+  }
+
   left(i: number) {
     const t = this.tangents[i];
     return new THREE.Vector3(t.z, 0, -t.x);
@@ -434,7 +452,9 @@ export class TrackLayout {
       if (d <= road.half + SHOULDER) {
         if (onRoad < 0 || bestPerRoad[r] < bestPerRoad[onRoad]) {
           onRoad = r;
-          onRoadH = hr;
+          // interpolate along the centreline (the nearest 1 m sample alone makes a staircase on slopes, up to
+          // ~6 cm on the hill road) and match the rendered road's lift, so tyres sit on the visible asphalt
+          onRoadH = road.surfaceY(idxPerRoad[r], x, z) + ROAD_LIFT[r === 0 ? 0 : 1];
         }
         continue;
       }

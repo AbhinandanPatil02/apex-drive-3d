@@ -12,19 +12,21 @@ interface PresetValues {
   hemiSky: number; hemiGround: number; hemiIntensity: number;
   fog: number; fogNear: number; fogFar: number;
   envIntensity: number; bgIntensity: number;
+  /** 1 = black shadows; lower = softer (moonlit night: tyres must stay readable in the car's own shadow) */
+  shadowIntensity: number;
 }
 
 const PRESETS: Record<TimeOfDay, PresetValues> = {
   day: {
     sunColor: 0xfff1dc, sunIntensity: 3.2, dir: new THREE.Vector3(-0.45, 0.62, -0.64).normalize(),
     hemiSky: 0xbfd6ff, hemiGround: 0x4a5236, hemiIntensity: 0.35,
-    fog: 0xb9c7d6, fogNear: 220, fogFar: 1400, envIntensity: 0.9, bgIntensity: 1.0,
+    fog: 0xb9c7d6, fogNear: 220, fogFar: 1400, envIntensity: 0.9, bgIntensity: 1.0, shadowIntensity: 1,
   },
   // moonlight: cool, dim, still casting soft shadows; the dark makes headlights and street lamps matter
   night: {
     sunColor: 0xa8bdff, sunIntensity: 1.15, dir: new THREE.Vector3(0.5, 0.55, 0.67).normalize(),
     hemiSky: 0x5a75b0, hemiGround: 0x1a2030, hemiIntensity: 0.6,
-    fog: 0x1a2840, fogNear: 90, fogFar: 1000, envIntensity: 1.0, bgIntensity: 1.25,
+    fog: 0x1a2840, fogNear: 90, fogFar: 1000, envIntensity: 1.0, bgIntensity: 1.25, shadowIntensity: 0.5,
   },
 };
 
@@ -83,6 +85,7 @@ export class Lighting {
     const v = PRESETS[this.preset];
     this.sun.color.setHex(v.sunColor);
     this.sun.intensity = v.sunIntensity;
+    this.sun.shadow.intensity = v.shadowIntensity;
     this.sunDir.copy(v.dir);
     this.hemi.color.setHex(v.hemiSky);
     this.hemi.groundColor.setHex(v.hemiGround);

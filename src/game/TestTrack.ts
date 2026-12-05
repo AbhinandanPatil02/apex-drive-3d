@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { TrackLayout, type Road } from './trackLayout.ts';
+import { ROAD_LIFT, TrackLayout, type Road } from './trackLayout.ts';
 import { RAIL_HEIGHT, buildTrackPhysics } from './TrackPhysics.ts';
 import { LAMP_OFFSET, buildScenery, type Placement } from './scenery.ts';
 import { SceneryView } from './SceneryView.ts';
@@ -358,7 +358,7 @@ export class TestTrack {
         });
       }
       const surf = new THREE.Mesh(
-        this.strip(road, -road.half, road.half, ri === 0 ? 0.02 : 0.015, road.width, () => true, 2),
+        this.strip(road, -road.half, road.half, ROAD_LIFT[ri === 0 ? 0 : 1], road.width, () => true, 1),
         ri === 0 ? asphalt : asphaltMinor,
       );
       surf.receiveShadow = true;
