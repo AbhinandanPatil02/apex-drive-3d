@@ -1,8 +1,8 @@
 {
   "lod1": {
-    "triangles": 11634,
+    "triangles": 11630,
     "objects": {
-      "Body": 4266,
+      "Body": 4262,
       "Glass": 112,
       "Roof": 1216,
       "SideGlass": 160,
@@ -31,9 +31,9 @@
     }
   },
   "lod0": {
-    "triangles": 43420,
+    "triangles": 43428,
     "objects": {
-      "Body": 23100,
+      "Body": 23108,
       "Glass": 360,
       "Roof": 3416,
       "SideGlass": 672,
@@ -66,7 +66,7 @@
     }
   },
   "dimensions_m": [
-    1.934,
+    1.95,
     4.5,
     0.99
   ],
@@ -75,5 +75,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
   ],
-  "seconds": 7.8
+  "seconds": 7.4
 }
