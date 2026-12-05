@@ -1,7 +1,7 @@
 export type Action =
   | 'accelerate' | 'brake' | 'left' | 'right' | 'handbrake' | 'boost'
   | 'headlights' | 'roof' | 'mute' | 'indicatorLeft' | 'indicatorRight' | 'hazards' | 'camera' | 'reset' | 'pause'
-  | 'timeOfDay';
+  | 'timeOfDay' | 'nextCar';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   accelerate: ['KeyW', 'ArrowUp'],
@@ -20,6 +20,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   reset: ['KeyR'],
   pause: ['Escape'],
   timeOfDay: ['KeyN'], // Day / Night
+  nextCar: ['KeyV'], // switch car (sports -> supercar -> sedan)
 };
 
 /** Keyboard state + one-shot presses. Only swallows browser defaults for bound keys while the game has focus. */

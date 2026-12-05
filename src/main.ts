@@ -1,9 +1,11 @@
 import { Game } from './game/Game.ts';
+import { CARS, SPORTS } from './config/cars.ts';
 
 const app = document.getElementById('app')!;
 const loading = document.getElementById('loading')!;
 
-const game = new Game(app);
+const carId = new URLSearchParams(location.search).get('car') ?? 'sports';
+const game = new Game(app, structuredClone(CARS[carId] ?? SPORTS));
 game
   .init()
   .then(() => {

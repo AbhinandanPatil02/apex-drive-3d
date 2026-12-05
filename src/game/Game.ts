@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { SPORTS, type CarConfig } from '../config/cars.ts';
+import { SPORTS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { Keyboard } from '../controls/Keyboard.ts';
 import { CameraRig, CAMERA_LABELS } from '../camera/CameraRig.ts';
 import { Car } from '../vehicles/Car.ts';
@@ -181,6 +181,13 @@ export class Game {
     for (const { action, shift } of k.takePresses()) {
       if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
+      else if (action === 'nextCar') {
+        // switch car: reload with the next one (keeps ?time= and other params)
+        const next = CAR_ORDER[(CAR_ORDER.indexOf(this.carCfg.id) + 1) % CAR_ORDER.length];
+        const url = new URL(location.href);
+        url.searchParams.set('car', next);
+        location.assign(url.toString());
+      }
       else if (action === 'timeOfDay') {
         this.setTimeOfDay(this.lighting.preset === 'day' ? 'night' : 'day');
         this.showToast(this.lighting.preset === 'day' ? 'Day' : 'Night');

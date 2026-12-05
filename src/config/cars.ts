@@ -69,6 +69,8 @@ export interface CarConfig {
   assist: { yawMax: number; fadeSpeed: number; yawGain: number; align: number };
   maxSpeedKmh: number;
   cameras: { cockpit: Vec3; hood: Vec3 };
+  /** glossy paint override; omitted = whole-car matte black */
+  paint?: { color: number; metalness: number; roughness: number; clearcoat: number };
 }
 
 export const SPORTS: CarConfig = {
@@ -121,4 +123,70 @@ export const SPORTS: CarConfig = {
   cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },
 };
 
-export const CARS: Record<string, CarConfig> = { sports: SPORTS };
+/** Low, wide mid-engine supercar: AWD, most power and grip, stiffest suspension. */
+export const SUPERCAR: CarConfig = {
+  ...SPORTS,
+  id: 'supercar',
+  name: 'Corvane RS',
+  model: 'assets/models/cars/supercar.glb',
+  modelLod1: 'assets/models/cars/supercar_lod1.glb',
+  mass: 1390,
+  centerOfMass: [0, 0.42, -0.1],
+  inertia: [2300, 2650, 500],
+  colliders: [
+    { half: [0.98, 0.22, 2.22], offset: [0, 0.40, 0] },
+    { half: [0.62, 0.18, 0.9], offset: [0, 0.92, 0] },
+  ],
+  wheel: { radius: 0.345, track: 1.70, axleFront: 1.295, axleRear: -1.405, connectionY: 0.56 },
+  suspension: { ...SPORTS.suspension, stiffness: 38, compression: 3.8, relaxation: 5.0, antiRollFront: 30000, antiRollRear: 22000 },
+  tyres: { ...SPORTS.tyres, gripFront: 1.55, gripRear: 1.55 },
+  engine: {
+    torqueCurve: [[1000, 300], [2500, 480], [4000, 560], [5500, 590], [7000, 560], [8200, 480], [8600, 400]],
+    idleRpm: 1000,
+    redlineRpm: 8400,
+    engineBrakeNm: 85,
+  },
+  gearbox: { ...SPORTS.gearbox, ratios: [3.1, 2.2, 1.68, 1.33, 1.08, 0.9, 0.76], upshiftRpm: 8100, downshiftRpm: 3600, shiftTime: 0.15 },
+  drive: 'AWD',
+  awdFront: 0.35,
+  brakes: { maxForce: 24000, frontBias: 0.62, handbrakeForce: 5400 },
+  aero: { dragArea: 0.36, downforce: 0.9 },
+  maxSpeedKmh: 318,
+  cameras: { cockpit: [0.38, 1.0, 0.0], hood: [0, 0.95, 0.75] },
+  paint: { color: 0xa2280a, metalness: 0.45, roughness: 0.3, clearcoat: 1 },
+};
+
+/** Four-door saloon: heavier, FWD, softer suspension, gentler power. */
+export const SEDAN: CarConfig = {
+  ...SPORTS,
+  id: 'sedan',
+  name: 'Halden 4',
+  model: 'assets/models/cars/sedan.glb',
+  modelLod1: 'assets/models/cars/sedan_lod1.glb',
+  mass: 1620,
+  centerOfMass: [0, 0.52, 0.15],
+  inertia: [3000, 3300, 640],
+  colliders: [
+    { half: [0.88, 0.30, 2.38], offset: [0, 0.50, 0] },
+    { half: [0.70, 0.22, 1.1], offset: [0, 1.20, -0.24] },
+  ],
+  wheel: { radius: 0.33, track: 1.58, axleFront: 1.475, axleRear: -1.375, connectionY: 0.58 },
+  suspension: { ...SPORTS.suspension, restLength: 0.32, stiffness: 24, compression: 2.8, relaxation: 3.6, maxTravel: 0.25, antiRollFront: 18000, antiRollRear: 12000 },
+  tyres: { ...SPORTS.tyres, gripFront: 1.25, gripRear: 1.28 },
+  engine: {
+    torqueCurve: [[800, 220], [1800, 320], [3000, 350], [4500, 340], [5800, 300], [6400, 260]],
+    idleRpm: 800,
+    redlineRpm: 6300,
+    engineBrakeNm: 60,
+  },
+  gearbox: { ...SPORTS.gearbox, ratios: [3.4, 2.2, 1.55, 1.18, 0.95, 0.78], finalDrive: 3.4, upshiftRpm: 6000, downshiftRpm: 2400, shiftTime: 0.3 },
+  drive: 'FWD',
+  brakes: { maxForce: 20000, frontBias: 0.66, handbrakeForce: 5000 },
+  aero: { dragArea: 0.62, downforce: 0.2 },
+  maxSpeedKmh: 228,
+  cameras: { cockpit: [0.38, 1.22, -0.1], hood: [0, 1.18, 0.6] },
+  paint: { color: 0x0a1a3c, metalness: 0.6, roughness: 0.3, clearcoat: 1 },
+};
+
+export const CARS: Record<string, CarConfig> = { sports: SPORTS, supercar: SUPERCAR, sedan: SEDAN };
+export const CAR_ORDER = ['sports', 'supercar', 'sedan'];

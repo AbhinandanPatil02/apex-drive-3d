@@ -1,0 +1,75 @@
+{
+  "lod1": {
+    "triangles": 11114,
+    "objects": {
+      "Body": 4886,
+      "Glass": 348,
+      "ArchLips": 480,
+      "Light_Head_L": 96,
+      "Light_Head_R": 96,
+      "Light_Ind_FL": 96,
+      "Light_Ind_FR": 96,
+      "Light_Tail_L": 96,
+      "Light_Tail_R": 96,
+      "Light_Brake": 96,
+      "Light_Ind_RL": 96,
+      "Light_Ind_RR": 96,
+      "Light_Reverse": 192,
+      "Grille": 288,
+      "Diffuser": 96,
+      "Wheel_FL": 756,
+      "Caliper_FL": 12,
+      "Wheel_FR": 756,
+      "Caliper_FR": 12,
+      "Wheel_RL": 756,
+      "Caliper_RL": 12,
+      "Wheel_RR": 756,
+      "Caliper_RR": 12,
+      "Aero": 888
+    }
+  },
+  "lod0": {
+    "triangles": 43336,
+    "objects": {
+      "Body": 26344,
+      "Glass": 1272,
+      "ArchLips": 960,
+      "Light_Head_L": 96,
+      "Light_Head_R": 96,
+      "Light_Ind_FL": 96,
+      "Light_Ind_FR": 96,
+      "Light_Tail_L": 96,
+      "Light_Tail_R": 96,
+      "Light_Brake": 96,
+      "Light_Ind_RL": 96,
+      "Light_Ind_RR": 96,
+      "Light_Reverse": 192,
+      "Grille": 288,
+      "Diffuser": 96,
+      "Wheel_FL": 2352,
+      "Caliper_FL": 108,
+      "Wheel_FR": 2352,
+      "Caliper_FR": 108,
+      "Wheel_RL": 2352,
+      "Caliper_RL": 108,
+      "Wheel_RR": 2352,
+      "Caliper_RR": 108,
+      "Aero": 888,
+      "Interior": 1016,
+      "SteeringWheel": 608,
+      "Mirrors": 816,
+      "Exhaust": 152
+    }
+  },
+  "dimensions_m": [
+    2.046,
+    4.6,
+    1.015
+  ],
+  "previews": [
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_front34.png",
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_rear34.png",
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_side.png"
+  ],
+  "seconds": 7.3
+}

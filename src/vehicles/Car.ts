@@ -23,7 +23,7 @@ export class Car {
     yaw: number,
     surface?: SurfaceFn,
   ) {
-    const model = await CarModel.create(cfg.model);
+    const model = await CarModel.create(cfg.model, cfg.paint);
     return new Car(new VehiclePhysics(R, world, cfg, pos, yaw, surface), model);
   }
 

@@ -257,8 +257,14 @@ def body_section(spec, fns, u):
     wr = fns["wr"](u)
     pts = [(0.0, zb), (hw * 0.78, zb), (hw * 0.94, zb + 0.07), (hw, zs),
            (hw * 0.985, zs + (zbelt - zs) * 0.55), (wbelt, zbelt)]
-    hood = [(wbelt * 0.80, zbelt + (zt - zbelt) * 0.55), (wbelt * 0.55, zbelt + (zt - zbelt) * 0.85),
-            (wbelt * 0.28, zt - 0.004), (0.0, zt)]
+    if "valley" in fns:
+        # sculpted bonnet: raised fender crests either side, centre dipping into a valley between them
+        d = max(0.0, fns["valley"](u))
+        hood = [(wbelt * 0.86, zbelt + (zt - zbelt) * 0.80), (wbelt * 0.70, zt),
+                (wbelt * 0.42, zt - d * 0.80), (0.0, zt - d)]
+    else:
+        hood = [(wbelt * 0.80, zbelt + (zt - zbelt) * 0.55), (wbelt * 0.55, zbelt + (zt - zbelt) * 0.85),
+                (wbelt * 0.28, zt - 0.004), (0.0, zt)]
     cabin = [(wbelt + (wr - wbelt) * 0.55, zbelt + (zt - zbelt) * 0.55), (wr, zt - 0.045),
              (wr * 0.55, zt - 0.008), (0.0, zt)]
     for h, c in zip(hood, cabin):
@@ -296,7 +302,7 @@ def build_body(spec, M, col, lod):
     hood_v0, hood_gap = spec.get("hood") or (0.045, 0.012)
     hood_v1 = vinv1(ws0) - hood_gap   # hood ends one cowl strip ahead of the windshield
     knots = sorted({0.0, 1.0, a0b, c1b, vinv1(ws0), vinv1(ws1), vinv1(r0), vinv1(r1), hood_v0, hood_v1,
-                    0.006, 0.015, 0.03, 0.06, 0.94, 0.97, 0.985, 0.994})
+                    0.006, 0.015, 0.03, 0.06, 0.94, 0.97, 0.985, 0.994} | set(spec.get("b_pillar", ())))
     vs = [0.0]
     for a, b in zip(knots, knots[1:]):
         n = max(1, math.ceil((b - a) * L / ds))
@@ -337,6 +343,9 @@ def build_body(spec, M, col, lod):
         if opening_hood and s_lo >= HOOD_SHUT_S - e and v0 >= hood_v0 - e and v1 <= hood_v1 + e:
             return HOOD
         if s_lo >= band_lo - e and s_hi <= band_hi + e and v0 >= a0b - e and v1 <= c1b + e:
+            bp = spec.get("b_pillar")  # four-door: body-colour pillar between front and rear door glass
+            if bp and v0 >= bp[0] - e and v1 <= bp[1] + e:
+                return PAINT
             return SIDEGLASS if conv else GLASS
         u0, u1 = umap(v0, 1.0), umap(v1, 1.0)
         if s_lo >= ws_s - e and u0 >= ws0 - e and u1 <= ws1 + e:
@@ -392,6 +401,7 @@ def build_body(spec, M, col, lod):
     bpy.data.objects.remove(cutter)
     bpy.data.collections.remove(cut_col)
     common.step("wheel arches cut")
+    arch_lips = build_arch_lips(spec, body, M, col, ar, lod)
 
     # separate glass
     bm = bmesh.new()
@@ -420,7 +430,61 @@ def build_body(spec, M, col, lod):
         for p in body.data.polygons:
             if p.material_index > INTERIOR:
                 p.material_index = INTERIOR
+    if arch_lips:
+        extra = extra + [arch_lips]
     return body, glass, hood, extra
+
+
+def build_arch_lips(spec, body, M, col, ar, lod):
+    """Smooth rolled fender lip around each wheel arch. The boolean cut edge follows the body's polygon rings
+    and looks stepped; this strip follows the arch circle exactly, sits on the body surface (found by ray
+    casting), rolls over the cut edge and tucks into the wheel well, hiding the raw edge."""
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    segs = 40 if lod == 0 else 20
+    z0 = spec["tyre_r"]
+
+    def surf_x(sx, y, z):
+        hit, loc, _n, _i = body.ray_cast(Vector((sx * 2.5, y, z)), Vector((-sx, 0, 0)), distance=3.0)
+        return loc.x if hit else None
+
+    for yc in (spec["axle_f"], spec["axle_r"]):
+        for sx in (1, -1):
+            rows = []
+            for i in range(segs + 1):
+                phi = math.radians(-14 + 208 * i / segs)   # front-low, over the top, to rear-low
+                c, sn = math.cos(phi), math.sin(phi)
+
+                def at(r):
+                    return yc - c * r, z0 + sn * r       # -Y = forward
+
+                ya, za = at(ar + 0.050)
+                yb, zb = at(ar + 0.014)
+                yd, zd = at(ar - 0.004)
+                xa, xb = surf_x(sx, ya, za), surf_x(sx, yb, zb)
+                if xa is None or xb is None:
+                    rows.append(None)
+                    continue
+                rows.append([bm.verts.new((xa + sx * 0.002, ya, za)),           # feathers into the panel
+                             bm.verts.new((xb + sx * 0.012, yb, zb)),           # rolled crown
+                             bm.verts.new((xb + sx * 0.004, yd, zd)),           # over the cut edge
+                             bm.verts.new((xb - sx * 0.07, yd, zd))])           # tucked into the well
+            for i in range(segs):
+                r0, r1 = rows[i], rows[i + 1]
+                if r0 is None or r1 is None:
+                    continue
+                for j in range(3):
+                    f = bm.faces.new((r0[j], r1[j], r1[j + 1], r0[j + 1]))
+                    f.smooth = True
+                    f.material_index = 0 if j < 2 else 1
+    if not bm.faces:
+        bm.free()
+        return None
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    # outward: the crown faces should point away from the car centre
+    ob = obj_from_bm("ArchLips", bm, [M["paint"], M["well"]], col)
+    common.step("rolled fender lips over the wheel arches")
+    return ob
 
 
 def take_faces(body, indices):

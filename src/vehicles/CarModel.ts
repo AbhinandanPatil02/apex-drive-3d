@@ -35,16 +35,19 @@ const ease = (a: number, b: number, t: number) => {
   return x * x * (3 - 2 * x);
 };
 
-/** Whole-car matte black: no clear coat, high roughness, low reflections. */
-function mattePaint(src: THREE.MeshStandardMaterial, paint?: THREE.ColorRepresentation) {
-  const m = new THREE.MeshPhysicalMaterial({
-    name: src.name,
-    color: paint ?? 0x0d0d0e,
-    metalness: 0,
-    roughness: 0.72,
-    specularIntensity: 0.35,
-    envMapIntensity: 0.75,
-  });
+export type PaintSpec = { color: number; metalness: number; roughness: number; clearcoat: number };
+
+/** Car paint: whole-car matte black by default, or a glossy clear-coated colour from the car config. */
+function mattePaint(src: THREE.MeshStandardMaterial, paint?: PaintSpec) {
+  const m = paint
+    ? new THREE.MeshPhysicalMaterial({
+        name: src.name, color: paint.color, metalness: paint.metalness, roughness: paint.roughness,
+        clearcoat: paint.clearcoat, clearcoatRoughness: 0.05, envMapIntensity: 1.1,
+      })
+    : new THREE.MeshPhysicalMaterial({
+        name: src.name, color: 0x0d0d0e, metalness: 0, roughness: 0.5, specularIntensity: 0.7, envMapIntensity: 1.0,
+        clearcoat: 0.25, clearcoatRoughness: 0.35, // satin: still black, but the body curves catch light
+      });
   m.side = src.side;
   return m;
 }
@@ -70,12 +73,12 @@ export class CarModel {
   roofTarget = 0; // 0 closed, 1 open
   roofOpen = 0; // animated 0..1
 
-  static async create(url: string, paint?: THREE.ColorRepresentation) {
+  static async create(url: string, paint?: PaintSpec) {
     const src = await loadGltfScene(url);
     return new CarModel(src.clone(true), paint);
   }
 
-  private constructor(scene: THREE.Group, paint?: THREE.ColorRepresentation) {
+  private constructor(scene: THREE.Group, paint?: PaintSpec) {
     this.root.name = 'Car';
     this.root.add(scene);
     const byName = new Map<string, THREE.Object3D>();
@@ -169,7 +172,7 @@ export class CarModel {
     });
   }
 
-  private prepareMaterial(m: THREE.MeshStandardMaterial, objName: string, paint?: THREE.ColorRepresentation) {
+  private prepareMaterial(m: THREE.MeshStandardMaterial, objName: string, paint?: PaintSpec) {
     const mat = m.clone() as THREE.MeshStandardMaterial;
     const name = m.name;
     if (name === 'MAT_Glass') {
