@@ -136,7 +136,8 @@ compressed on the GPU. If one is missing it falls back to the JPG; add `?ktx2=0`
 | Command | What it runs |
 |---|---|
 | `npm test` | The full Playwright suite (desktop and phone emulation, real multiplayer server). It starts Vite and wrangler by itself and takes about 6 min |
-| `npx playwright test tests/cars.spec.ts` | One spec. Use `.\node_modules\.bin\playwright` if you prefer no npx |
+| `.
+ode_modules.binplaywright.cmd test tests/cars.spec.ts` | One spec (use the local binary, not `npx`, so nothing is cached on C:) |
 | `npm run test:mp` | Multiplayer specs only |
 | `npm run test:physics`, `npm run test:logic`, `npm run test:server` | Quick Node checks: vehicle physics, checkpoint and lap logic, room server |
 | `npm run budget` | Asset budgets (see above) |
