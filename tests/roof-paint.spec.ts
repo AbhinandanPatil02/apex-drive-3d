@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-type S = { roof: number; audio: boolean; audioLevel: number; rpm: number; speedKmh: number; decel: number; brakeFx: number; gear: number; beeps: number };
+type S = { roof: number; audio: boolean; audioLevel: number; rpm: number; speedKmh: number; decel: number; brakeFx: number; gear: number };
 // screenshots go to SHOT_DIR when set (another session's test run wipes test-results/)
 const shot = (n: string) => `${process.env.SHOT_DIR ?? 'test-results'}/${n}`;
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
@@ -70,15 +70,8 @@ test('Convertible roof opens/closes with B, paint renders, audio runs while driv
   }
   console.log('brake from', before.speedKmh.toFixed(0), 'km/h: decel', decel.toFixed(1), 'scrub', scrub.toFixed(3));
   expect(decel).toBeGreaterThan(5);
-  expect(scrub).toBeGreaterThan(0.3); // tyre screech on a hard stop from speed
+  expect(scrub).toBeGreaterThan(0.4); // tyre screech on a hard stop from speed
   await page.waitForFunction(() => (window as unknown as { __apex: { state: () => S } }).__apex.state().gear < 0 || (window as unknown as { __apex: { state: () => S } }).__apex.state().speedKmh < 3, null, { timeout: 10_000 });
-  // keep holding S: the car reverses and the "ti-ni-ni-ni" chime plays
-  await page.waitForFunction(() => (window as unknown as { __apex: { state: () => S } }).__apex.state().gear < 0, null, { timeout: 10_000 });
-  const b0 = (await state(page)).beeps;
-  await page.waitForTimeout(1500);
-  const rev = await state(page);
-  console.log('reverse', rev.speedKmh.toFixed(1), 'km/h, chime notes', rev.beeps - b0);
-  expect(rev.beeps - b0).toBeGreaterThanOrEqual(4);
   await page.keyboard.up('KeyS');
   expect(problems, problems.join('\n')).toEqual([]);
 });

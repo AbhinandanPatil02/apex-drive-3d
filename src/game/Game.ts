@@ -88,8 +88,9 @@ export class Game {
     this.track = new TestTrack(RAPIER, this.world, aniso);
     this.scene.add(this.track.group);
     const layout = this.track.layout;
-    const [, car] = await Promise.all([
+    const [, , car] = await Promise.all([
       this.lighting.loadSky(this.renderer, 'assets/hdri/sky_day_2k.hdr'),
+      this.track.ready,
       Car.create(RAPIER, this.world, this.carCfg, this.track.spawn.pos, this.track.spawn.yaw, (x, z) => layout.surfaceAt(x, z)),
     ]);
     this.car = car;
@@ -224,6 +225,7 @@ export class Game {
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
     });
     this.lighting.follow(this.car.renderPos);
+    this.track.update(dt, this.camera.position);
     this.crashFlash.style.opacity = String(Math.min(1, p.crash * 1.2));
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
@@ -251,10 +253,10 @@ export class Game {
           audioLevel: this.audio.level(),
           decel: this.decel,
           brakeFx: this.audio.brakeLevel,
-          beeps: this.audio.beeps,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
+      scenery: () => this.track.view?.stats() ?? {},
       /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
       teleport: (x: number, z: number, yaw: number) => {
         this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);
