@@ -56,12 +56,17 @@ SPEC = dict(
     lights=dict(
         head=(0.40, 0.78, 0.428, 0.422, 0.447, 0.490, 0.04),      # crisp wedge: straight edges, sharp thin inner end, taller outer end
         ind_f=(0.60, 0.80, 0.352, 0.368, 0.364, 0.38, 0.1),
-        # tail lamps follow the rear's contour: rise with the haunches, run along them, curve down at the corner
-        tail=[(0.24, 0.42, 0.705, 0.745, 0.728, 0.790, 0.0),
-              (0.42, 0.62, 0.745, 0.755, 0.790, 0.800, 0.0),
-              (0.62, 0.74, 0.755, 0.728, 0.800, 0.768, 0.0)],
-        brake=(-0.24, 0.24, 0.705, 0.705, 0.728, 0.728, 0.0),   # centre bar joining the two lamps
-        ind_r=(0.48, 0.72, 0.716, 0.700, 0.732, 0.716, 0.06),
+        # tail lamps: a unit at each corner tucked just under the ducktail lip, in a dark housing, with a thin
+        # LED strip on top and a lamp block below it (indicator at the outer end); a level brake bar joins them
+        tail=[(0.36, 0.50, 0.776, 0.798, 0.788, 0.810, 0.0),    # upper LED strip
+              (0.50, 0.70, 0.798, 0.798, 0.810, 0.810, 0.0),
+              (0.70, 0.79, 0.798, 0.784, 0.810, 0.796, 0.0),
+              (0.38, 0.62, 0.744, 0.758, 0.770, 0.784, 0.04)],  # lamp block
+        brake=(-0.36, 0.36, 0.776, 0.776, 0.786, 0.786, 0.0),
+        ind_r=(0.625, 0.775, 0.758, 0.753, 0.784, 0.776, 0.04),
+        bezel=[(0.345, 0.50, 0.736, 0.748, 0.800, 0.820, 0.0),
+               (0.50, 0.70, 0.748, 0.748, 0.820, 0.820, 0.0),
+               (0.70, 0.80, 0.748, 0.742, 0.820, 0.804, 0.0)],
         reverse=(0.34, 0.48, 0.44, 0.44, 0.465, 0.465, 0.2),
     ),
     # big central intake + two corner vents

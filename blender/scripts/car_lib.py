@@ -809,6 +809,9 @@ def build_lights_and_trim(spec, M, body, col, hood=None):
     out.append(patch("Light_Head_R", spec, body, mirror(lt["head"]), M["head"], col, -1))
     out.append(patch("Light_Ind_FL", spec, body, segs(lt["ind_f"]), M["ind"], col, -1))
     out.append(patch("Light_Ind_FR", spec, body, mirror(lt["ind_f"]), M["ind"], col, -1))
+    if lt.get("bezel"):  # dark lamp housings behind the tail lenses (lenses sit slightly proud of them)
+        out.append(patch("TailBezel", spec, body, segs(lt["bezel"]) + mirror(lt["bezel"]), M["trim"], col, 1,
+                         offset=0.002))
     out.append(patch("Light_Tail_L", spec, body, segs(lt["tail"]), M["tail"], col, 1))
     out.append(patch("Light_Tail_R", spec, body, mirror(lt["tail"]), M["tail"], col, 1))
     out.append(patch("Light_Brake", spec, body, segs(lt["brake"]), M["brake"], col, 1))
