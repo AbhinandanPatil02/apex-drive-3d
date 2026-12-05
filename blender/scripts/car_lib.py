@@ -934,13 +934,13 @@ def build_interior(spec, M, col):
     return [interior, sw, mirrors, exhaust]
 
 
-def _curved_wing(bm, span, chord, y, z, strut_z, rise):
+def _curved_wing(bm, span, chord, y, z, strut_z, rise, thick=0.11):
     """Smooth rear wing: a cambered aerofoil section lofted along a U-shaped span (tips up by `rise`, centre
     down, echoing the rear deck), rounded tips, and two slim tapered struts."""
     aoa = math.radians(-7)
     nsec, nspan = 14, 28
 
-    def section(c, t=0.11, m=0.035):
+    def section(c, t=thick, m=0.035):
         """closed aerofoil outline in (chord, up) for chord c: NACA-like thickness + camber, round nose"""
         pts = []
         for k in range(nsec):
@@ -978,7 +978,7 @@ def _curved_wing(bm, span, chord, y, z, strut_z, rise):
         u = 0.56
         xs = sx * u * span / 2
         ztop = z + rise * u * u - 0.01
-        cyl = bmesh.ops.create_cone(bm, segments=12, radius1=0.022, radius2=0.03, depth=ztop - strut_z,
+        cyl = bmesh.ops.create_cone(bm, segments=12, radius1=0.022 * thick / 0.11, radius2=0.03 * thick / 0.11, depth=ztop - strut_z,
                                     matrix=Matrix.Translation((xs, y + 0.03, (ztop + strut_z) / 2)) @ Matrix.Scale(2.2, 4, (0, 1, 0)))
         for f in {f for v in cyl["verts"] for f in v.link_faces}:
             f.smooth = True
@@ -1001,7 +1001,7 @@ def build_aero(spec, M, col):
             box(bm, Vector((sx * x, (y0 + y1) / 2, z)), (t, y1 - y0, h), 0, bevel=min(0.012, h * 0.2))
     if "wing" in spec and spec.get("wing_rise") is not None:
         span, chord, y, z, strut_z = spec["wing"]
-        _curved_wing(bm, span, chord, y, z, strut_z, spec["wing_rise"])
+        _curved_wing(bm, span, chord, y, z, strut_z, spec["wing_rise"], spec.get("wing_thick", 0.11))
     elif "wing" in spec:
         span, chord, y, z, strut_z = spec["wing"]
         rot = Matrix.Rotation(math.radians(-8), 4, "X")  # angle of attack
