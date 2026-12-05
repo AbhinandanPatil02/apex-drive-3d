@@ -56,13 +56,16 @@ SPEC = dict(
     lights=dict(
         head=(0.40, 0.78, 0.428, 0.422, 0.447, 0.490, 0.04),      # crisp wedge: straight edges, sharp thin inner end, taller outer end
         ind_f=(0.60, 0.80, 0.352, 0.368, 0.364, 0.38, 0.1),
-        # tail lamps: slim at the inner end, growing into a tall block at the outer corner (wedge), dark housing
-        tail=[(0.30, 0.56, 0.798, 0.764, 0.818, 0.814, 0.0),
-              (0.56, 0.79, 0.764, 0.716, 0.814, 0.800, 0.0)],
+        # tail lamps: top edge follows the rear's upper edge (rises over the haunches, rolls down at the corner);
+        # slim inboard, tall at the outer end; dark housing behind
+        tail=[(0.30, 0.42, 0.782, 0.800, 0.800, 0.846, 0.0),
+              (0.42, 0.62, 0.800, 0.782, 0.846, 0.852, 0.0),
+              (0.62, 0.79, 0.782, 0.742, 0.852, 0.812, 0.0)],
         brake=(-0.16, 0.16, 0.812, 0.812, 0.822, 0.822, 0.0),   # slim high centre brake light
-        ind_r=(0.62, 0.78, 0.726, 0.690, 0.746, 0.708, 0.0),    # amber strip under the tall outer end
-        bezel=[(0.29, 0.56, 0.788, 0.752, 0.826, 0.822, 0.0),
-               (0.56, 0.80, 0.752, 0.680, 0.822, 0.808, 0.0)],
+        ind_r=(0.62, 0.78, 0.758, 0.722, 0.776, 0.736, 0.0),    # amber strip under the tall outer end
+        bezel=[(0.29, 0.42, 0.772, 0.790, 0.810, 0.856, 0.0),
+               (0.42, 0.62, 0.790, 0.748, 0.856, 0.862, 0.0),
+               (0.62, 0.80, 0.748, 0.712, 0.862, 0.820, 0.0)],
         reverse=(0.34, 0.48, 0.44, 0.44, 0.465, 0.465, 0.2),
     ),
     # big central intake + two corner vents
