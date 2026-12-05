@@ -1,6 +1,6 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M4 done** (~45% of total work). Estimate remaining: ~20–30 working hours across M5–M9.
+Overall: **M0–M5 done** (~52% of total work). Estimate remaining: ~17–26 working hours across M6–M9.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
@@ -9,7 +9,7 @@ Overall: **M0–M4 done** (~45% of total work). Estimate remaining: ~20–30 wor
 | M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
 | M3 | Full environment + supercar + sedan | ✅ Done 2026-12-05 | — |
 | M4 | Lights, HUD, settings, audio | ✅ Done 2026-12-05 | — |
-| M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
+| M5 | Main menu, car select, Free Drive | ✅ Done 2026-12-05 (loading screen in progress) | — |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
 | M7 | Racing (server-validated) | ⬜ | 3–5 h |
 | M8 | Mobile + optimisation (LOD, KTX2, budgets) | ⬜ | 4–6 h |
@@ -207,6 +207,21 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
   coarse or `?touch=1`. On phones the HUD hides its own pause button and light icons and puts a smaller speedometer
   between the thumbs. `m4-touch-game.spec.ts` drives the car by touch in the real game. Full suite 24/24.
 - Car-select screen (`src/ui/CarSelect.ts`, parallel session) is built and tested; it gets wired in with the M5 menus.
+
+## M5 — Main menu, car select, Free Drive ✅ (143b1e9)
+- **Main menu** (`src/ui/MainMenu.ts`): "APEX DRIVE 3D" over a dark studio with the last-driven car slowly turning;
+  Free Drive, Multiplayer (disabled until M7), Settings and Controls (the pause menu's tabs, standalone),
+  About; ↑/↓ + Enter.
+- **Car select** (`src/ui/CarSelect.ts`, parallel session): turntable studio, car cards with stats, paint swatches,
+  Day/Night, Drive / Back. The last pick is remembered.
+- **Flow** (`src/main.ts`): menu → car select → drive; pause → Return to menu. Direct links `?car=`, `?time=`,
+  `?drive` skip the menus (tests, the V car switch, shared links).
+- **Cars**: Corvane RS arch clearance fixed and Halden 4 restyled as a performance saloon (parallel session);
+  new **Ranza Mini** microvan (`car_van.py`, original design): one-box body, sliding door, rear hatch, small wheels,
+  RWD, 980 kg, 145 km/h.
+- Tests: `m5-menus.spec.ts` (whole flow; settings changed in the menu apply in game; menu renderers disposed),
+  cars.spec covers 4 cars. Full suite 25/25 before the van; car specs 6/6 after.
+- Left for polish: loading screen with progress (`src/ui/Loading.ts`, parallel session).
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
