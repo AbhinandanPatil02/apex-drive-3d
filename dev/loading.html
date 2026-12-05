@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Apex Drive 3D — loading screen (dev)</title>
+    <style>html,body{margin:0;height:100%;background:#0b0d10}</style>
+  </head>
+  <body>
+    <script type="module">
+      import * as THREE from 'three';
+      import { Loading, trackLoads } from '/src/ui/Loading.ts';
+      const mgr = new THREE.LoadingManager();
+      window.__ld = {
+        show: (label) => { window.__h = Loading.show(document.body, label); return true; },
+        set: (p, label) => window.__h.set(p, label),
+        track: (from, to) => { window.__untrack = trackLoads(mgr, window.__h, from, to); return true; },
+        item: (url, end) => (end ? mgr.itemEnd(url) : mgr.itemStart(url)),
+        done: () => window.__h.done().then(() => true),
+        fail: (m) => window.__h.fail(m),
+      };
+    </script>
+  </body>
+</html>
