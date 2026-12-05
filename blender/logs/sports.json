@@ -1,6 +1,6 @@
 {
   "lod1": {
-    "triangles": 12014,
+    "triangles": 12522,
     "objects": {
       "Body": 4262,
       "Glass": 112,
@@ -27,11 +27,11 @@
       "Caliper_RL": 12,
       "Wheel_RR": 756,
       "Caliper_RR": 12,
-      "Aero": 888
+      "Aero": 1396
     }
   },
   "lod0": {
-    "triangles": 43812,
+    "triangles": 44320,
     "objects": {
       "Body": 23108,
       "Glass": 360,
@@ -58,7 +58,7 @@
       "Caliper_RL": 108,
       "Wheel_RR": 2352,
       "Caliper_RR": 108,
-      "Aero": 888,
+      "Aero": 1396,
       "Interior": 1016,
       "SteeringWheel": 608,
       "Mirrors": 816,
@@ -75,5 +75,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
   ],
-  "seconds": 6.1
+  "seconds": 7.6
 }

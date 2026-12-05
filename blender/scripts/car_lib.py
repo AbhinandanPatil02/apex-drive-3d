@@ -931,6 +931,56 @@ def build_interior(spec, M, col):
     return [interior, sw, mirrors, exhaust]
 
 
+def _curved_wing(bm, span, chord, y, z, strut_z, rise):
+    """Smooth rear wing: a cambered aerofoil section lofted along a U-shaped span (tips up by `rise`, centre
+    down, echoing the rear deck), rounded tips, and two slim tapered struts."""
+    aoa = math.radians(-7)
+    nsec, nspan = 14, 28
+
+    def section(c, t=0.11, m=0.035):
+        """closed aerofoil outline in (chord, up) for chord c: NACA-like thickness + camber, round nose"""
+        pts = []
+        for k in range(nsec):
+            th = 2 * math.pi * k / nsec
+            xc = 0.5 * (1 + math.cos(th))            # 1 at trailing edge -> 0 at nose -> back to 1
+            yt = 5 * t * (0.2969 * math.sqrt(xc) - 0.126 * xc - 0.3516 * xc ** 2 + 0.2843 * xc ** 3 - 0.1036 * xc ** 4)
+            yc = m * (1 - (2 * xc - 1) ** 2)
+            up = yc + (yt if k < nsec / 2 else -yt)
+            pts.append(((xc - 0.35) * c, up * c))
+        return pts
+
+    rings = []
+    for i in range(nspan + 1):
+        u = i / nspan * 2 - 1                          # -1 .. 1 across the span
+        x = u * span / 2
+        zc = z + rise * (u * u)                        # U shape: up at both tips, down in the middle
+        tip = 1 - 0.35 * max(0.0, abs(u) - 0.85) / 0.15   # chord tapers into rounded tips
+        c = chord * tip
+        ring = []
+        for cx, cz in section(c):
+            # rotate the section by the angle of attack about the span axis; chord runs along +Y (rearward)
+            yy = cx * math.cos(aoa) - cz * math.sin(aoa)
+            zz = cx * math.sin(aoa) + cz * math.cos(aoa)
+            ring.append(bm.verts.new((x, y + yy, zc + zz)))
+        rings.append(ring)
+    for i in range(nspan):
+        for k in range(nsec):
+            f = bm.faces.new((rings[i][k], rings[i][(k + 1) % nsec], rings[i + 1][(k + 1) % nsec], rings[i + 1][k]))
+            f.smooth = True
+    for ring in (rings[0], rings[-1]):  # rounded end caps
+        f = bm.faces.new(ring)
+        f.smooth = True
+    # two slim tapered struts, each meeting the wing's underside at its own height
+    for sx in (1, -1):
+        u = 0.56
+        xs = sx * u * span / 2
+        ztop = z + rise * u * u - 0.01
+        cyl = bmesh.ops.create_cone(bm, segments=12, radius1=0.022, radius2=0.03, depth=ztop - strut_z,
+                                    matrix=Matrix.Translation((xs, y + 0.03, (ztop + strut_z) / 2)) @ Matrix.Scale(2.2, 4, (0, 1, 0)))
+        for f in {f for v in cyl["verts"] for f in v.link_faces}:
+            f.smooth = True
+
+
 def build_aero(spec, M, col):
     """Racing aero in carbon: front splitter blade, side skirts and a rear wing on two struts (all optional)."""
     bm = bmesh.new()
@@ -946,7 +996,10 @@ def build_aero(spec, M, col):
         h, t = (hw + [0.06, 0.05])[:2] if len(hw) < 2 else hw
         for sx in (1, -1):
             box(bm, Vector((sx * x, (y0 + y1) / 2, z)), (t, y1 - y0, h), 0, bevel=min(0.012, h * 0.2))
-    if "wing" in spec:
+    if "wing" in spec and spec.get("wing_rise") is not None:
+        span, chord, y, z, strut_z = spec["wing"]
+        _curved_wing(bm, span, chord, y, z, strut_z, spec["wing_rise"])
+    elif "wing" in spec:
         span, chord, y, z, strut_z = spec["wing"]
         rot = Matrix.Rotation(math.radians(-8), 4, "X")  # angle of attack
         box(bm, Vector((0, y, z)), (span, chord, 0.025), 0, rot=rot, bevel=0.008)
