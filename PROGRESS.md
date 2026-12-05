@@ -1,6 +1,6 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M7 done** (~78% of total work). Estimate remaining: ~6–9 working hours (M8) + M9 deployment, which needs your logins.
+Overall: **M0–M8 done** (~90% of total work). Remaining: M9 deployment (~2–3 h), which needs your Cloudflare + GitHub logins.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Overall: **M0–M7 done** (~78% of total work). Estimate remaining: ~6–9 worki
 | M5 | Main menu, car select, Free Drive | ✅ Done 2026-12-05 | — |
 | M6 | Multiplayer (Worker + Durable Object) | ✅ Done 2026-12-06 (ffce252), local wrangler dev | — |
 | M7 | Racing (server-validated) | ✅ Done 2026-12-06 (4dbda09), local wrangler dev | — |
-| M8 | Mobile + optimisation (LOD, KTX2, budgets) | ⏳ KTX2 + budgets started (parallel session) | 4–6 h |
+| M8 | Mobile + optimisation (LOD, KTX2, budgets) | ✅ Done 2026-12-06 | — |
 | M9 | Deployment (needs your Cloudflare + GitHub logins) | ⬜ | 2–3 h + your time |
 
 ## M0 — Machine check & setup ✅
@@ -257,6 +257,30 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
 - **Verified**: server checks (full 1-lap race: positions, order, times, host-only restart, shortcut rejected)
   and `m7-race.spec.ts` (2 contexts: countdown → lap → positions → results on both → race again → back to lobby).
   Full suite 33/33.
+
+## M8 — Mobile + optimisation ✅ (101121e, a746149, 6919a42, 8b7eb7c, asset budget tool)
+- **Budgets measured** (`m8-budget.spec.ts`, worst of 7 spots around the circuit at 1920×1080, RTX 3050):
+
+  | Preset | Draw calls (budget) | Triangles (budget) | FPS |
+  |---|---|---|---|
+  | Low | 110 (120) | 187k (200k) | 60 |
+  | Medium | 159 (200) | 377k (500k) | 60 |
+  | High | 159 (300) | 377k (800k) | 60 |
+
+- **Low preset**: 256 m terrain chunks with 3 LOD levels, coarser outer terrain, nearer tree LOD switches, 950 m
+  view distance with the fog pulled in. Pixel-ratio cap per preset 1 / 1.25 / 1.5. Live stats overlay
+  (fps · draws · triangles) via Settings → Show FPS.
+- **KTX2** (parallel session): every runtime PBR texture has a Basis-compressed twin (GPU-compressed, ~4–6× less
+  VRAM, no JPEG decode on the main thread); JPG fallback; `?ktx2=0` forces JPGs.
+- **Asset budget** (parallel session): `npm run budget` → `reports/asset-budget.md`: 23.4 MB worst-case first
+  download (budget 40 MB), every LOD0 ≤ 70k, every LOD1 ≤ 15k (van LOD1 cut 18.7k → 13.3k, muscle 16.5k → 11.9k),
+  textures 1K (road 2K). Exits 1 if anything goes over.
+- **Phones** (`m8-mobile.spec.ts`, Pixel 7 + iPhone 14 emulation): first run picks Low; menus → car select → drive
+  by tapping; Low budget holds; HUD panels moved below the touch light row (they overlapped on iPhone);
+  car select has a phone landscape layout (parallel session); portrait shows the rotate prompt.
+- Simplification: phone testing is emulation in desktop Chromium (real-device FPS not measured; Low is sized
+  to stay well inside the budget). Medium and High share the same scene detail; High adds the bigger
+  shadow map and pixel ratio. No post-processing pass yet (brief lists FXAA/SMAA + bloom for Medium/High).
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
