@@ -1,0 +1,13 @@
+{
+  // Apex Drive 3D multiplayer server: one Durable Object per room (SQLite storage, hibernating WebSockets).
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "apex-drive-3d-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": { "ALLOWED_ORIGINS": "" },
+  "observability": { "enabled": true }
+}

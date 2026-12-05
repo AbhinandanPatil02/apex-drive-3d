@@ -1,0 +1,132 @@
+// Multiplayer wire protocol shared by the browser client and the Cloudflare Worker / Durable Object.
+// Plain TS (no enums / parameter properties) so it also runs in Node and in workerd.
+
+export const PROTOCOL_VERSION = 1;
+export const MAX_PLAYERS = 6;
+/** client → server car state rate (Hz) */
+export const STATE_HZ = 15;
+/** a disconnected player's slot is kept this long for a reconnect with the session token */
+export const RECONNECT_GRACE_MS = 30_000;
+/** an empty room is deleted after this long */
+export const EMPTY_ROOM_TTL_MS = 5 * 60_000;
+export const MAX_MESSAGE_BYTES = 2048;
+export const LAPS_MIN = 1;
+export const LAPS_MAX = 5;
+export const LAPS_DEFAULT = 3;
+
+/** Room codes: 6 characters with no look-alikes (no 0/O, 1/I/L). */
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const CODE_LENGTH = 6;
+
+export function normalizeCode(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function isValidCode(code: string): boolean {
+  return code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
+}
+
+export function randomCode(rand: () => number = Math.random): string {
+  let s = '';
+  for (let i = 0; i < CODE_LENGTH; i++) s += CODE_ALPHABET[Math.floor(rand() * CODE_ALPHABET.length)];
+  return s;
+}
+
+/** Nicknames: 2–16 chars of letters, digits, space, _ - . (any script's letters allowed). */
+export function cleanNickname(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
+  if (s.length < 2 || s.length > 16) return null;
+  if (!/^[\p{L}\p{N} _.\-]+$/u.test(s)) return null;
+  return s;
+}
+
+export const CAR_IDS = ['sports', 'muscle', 'supercar', 'sedan', 'van'] as const;
+export type CarId = (typeof CAR_IDS)[number];
+export function isCarId(v: unknown): v is CarId {
+  return typeof v === 'string' && (CAR_IDS as readonly string[]).includes(v);
+}
+
+export type Phase = 'lobby' | 'countdown' | 'racing' | 'results';
+
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  car: CarId;
+  /** paint colour as 0xRRGGBB, or null for the car's default */
+  paint: number | null;
+  ready: boolean;
+  connected: boolean;
+  host: boolean;
+  /** grid slot (0-based), fixed when the race starts */
+  slot: number;
+}
+
+export interface RoomInfo {
+  code: string;
+  phase: Phase;
+  laps: number;
+  players: PlayerInfo[];
+  /** server time (ms) when the countdown ends / the race started */
+  startAt: number | null;
+}
+
+/**
+ * Compact car state, sent as a plain array:
+ * [t, px, py, pz, qx, qy, qz, qw, vx, vy, vz, steer, wheelSpin, lights, speedKmh]
+ * t = sender's clock (ms); lights = bitmask (LIGHT_*).
+ */
+export type CarState = [number, number, number, number, number, number, number, number, number, number, number, number, number, number, number];
+export const CAR_STATE_LEN = 15;
+
+export const LIGHT_HEAD = 1;
+export const LIGHT_HIGH = 2;
+export const LIGHT_BRAKE = 4;
+export const LIGHT_REVERSE = 8;
+export const LIGHT_IND_L = 16;
+export const LIGHT_IND_R = 32;
+export const LIGHT_BOOST = 64;
+
+export function isCarState(v: unknown): v is CarState {
+  return Array.isArray(v) && v.length === CAR_STATE_LEN && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+// ---------------------------------------------------------------- client → server
+export type ClientMsg =
+  | { t: 'hello'; v: number; name: string; car: CarId; paint: number | null; token?: string }
+  | { t: 'ready'; ready: boolean }
+  | { t: 'car'; car: CarId; paint: number | null }
+  | { t: 'laps'; laps: number } // host only
+  | { t: 'start' } // host only
+  | { t: 'state'; s: CarState }
+  | { t: 'toLobby' } // host only (from results)
+  | { t: 'ping'; c: number };
+
+// ---------------------------------------------------------------- server → client
+export type ErrorCode = 'room_not_found' | 'room_full' | 'race_in_progress' | 'bad_name' | 'bad_message' | 'rate_limited' | 'not_host' | 'version';
+
+export type ServerMsg =
+  | { t: 'welcome'; you: string; token: string; room: RoomInfo; now: number }
+  | { t: 'room'; room: RoomInfo }
+  | { t: 'state'; id: string; s: CarState }
+  | { t: 'error'; code: ErrorCode; message: string; fatal: boolean }
+  | { t: 'pong'; c: number; now: number };
+
+export const ERROR_TEXT: Record<ErrorCode, string> = {
+  room_not_found: 'No room with that code. Check the code and try again.',
+  room_full: `That room is full (${MAX_PLAYERS} players).`,
+  race_in_progress: 'A race is already running in that room. Try again when it finishes.',
+  bad_name: 'Nickname must be 2–16 letters, numbers, spaces, _ - or .',
+  bad_message: 'The server rejected a message.',
+  rate_limited: 'Too many messages; slow down.',
+  not_host: 'Only the host can do that.',
+  version: 'Your game is out of date. Reload the page.',
+};
+
+export function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}

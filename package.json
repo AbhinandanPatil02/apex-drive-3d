@@ -5,22 +5,29 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p worker/tsconfig.json && vite build",
     "preview": "vite preview",
     "test": "playwright test",
     "test:physics": "node tests/physics-sanity.ts",
     "test:logic": "node tests/checkpoints-sanity.ts",
-    "assets": "powershell -ExecutionPolicy Bypass -File blender/run.ps1 -Script build_all.py -Headless"
+    "assets": "powershell -ExecutionPolicy Bypass -File blender/run.ps1 -Script build_all.py -Headless",
+    "server": "wrangler dev --config worker/wrangler.jsonc --port 8787 --ip 127.0.0.1",
+    "build:server": "tsc --noEmit -p worker/tsconfig.json && wrangler deploy --config worker/wrangler.jsonc --dry-run --outdir dist-server",
+    "test:mp": "playwright test tests/m6-multiplayer.spec.ts",
+    "dev:mp": "node tools/dev-mp.ts",
+    "test:server": "node tests/mp-server-sanity.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
   }
 }

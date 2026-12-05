@@ -5,7 +5,7 @@ const ready = (page: Page) =>
   page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 60_000 });
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __apex: Apex }).__apex.state());
 
-test('M5 flow: main menu → settings/controls/about → car select (back) → supercar at night → drive → back to menu', async ({ page }) => {
+test('M5 flow: main menu → settings/controls/about → car select (back) → muscle car at night → drive → back to menu', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
@@ -54,18 +54,18 @@ test('M5 flow: main menu → settings/controls/about → car select (back) → s
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(menu).toBeVisible();
 
-  // pick the supercar, red paint, night, drive
+  // pick the muscle car, red paint, night, drive
   await page.getByTestId('mm-free').click();
-  await page.locator('.cs .card[data-car=supercar]').click();
+  await page.locator('.cs .card[data-car=muscle]').click();
   await page.getByRole('button', { name: 'Paint: Racing red' }).click();
   await page.locator('.cs [data-time=night]').click();
-  await expect(cs).toHaveAttribute('data-loaded', 'supercar', { timeout: 30_000 });
+  await expect(cs).toHaveAttribute('data-loaded', 'muscle', { timeout: 30_000 });
   await page.getByRole('button', { name: 'Drive', exact: true }).click();
   await ready(page);
   await expect(cs).toHaveCount(0);
   await expect(page.locator('canvas')).toHaveCount(1); // menu + car-select renderers are gone
   const s = await state(page);
-  expect(s.car).toBe('supercar');
+  expect(s.car).toBe('muscle');
   expect(s.time).toBe('night');
   await expect(page.getByTestId('hud-fps')).toBeVisible(); // the setting changed in the main menu applies in game
   await page.locator('canvas').click();
@@ -73,12 +73,12 @@ test('M5 flow: main menu → settings/controls/about → car select (back) → s
   await page.waitForTimeout(2000);
   await page.keyboard.up('KeyW');
   expect((await state(page)).speedKmh).toBeGreaterThan(20);
-  await page.screenshot({ path: 'test-shots/m5-drive-supercar-night.png' });
+  await page.screenshot({ path: 'test-shots/m5-drive-muscle-night.png' });
 
   // pause → Return to menu: the menu shows the last car
   await page.keyboard.press('Escape');
   await page.getByTestId('pm-menu').click();
-  await expect(page.locator('[data-screen=main-menu]')).toHaveAttribute('data-loaded', 'supercar', { timeout: 30_000 });
+  await expect(page.locator('[data-screen=main-menu]')).toHaveAttribute('data-loaded', 'muscle', { timeout: 30_000 });
   await page.evaluate(() => localStorage.clear());
   expect(problems, problems.join('\n')).toEqual([]);
 });
