@@ -47,7 +47,7 @@ export class TestTrack {
     this.view?.update(dt, camPos);
   }
 
-  private pools?: THREE.InstancedMesh;
+  private pools?: THREE.Mesh;
 
   /** Night: street lamps glow and throw baked light pools onto the road; Day: lamps off. */
   setNight(on: boolean) {
@@ -57,7 +57,7 @@ export class TestTrack {
     for (const m of this.view?.gantryMaterials ?? []) m.emissiveIntensity = on ? 2.2 : 0.6;
   }
 
-  /** One additive, radial-gradient decal under every street-lamp head (single instanced draw). */
+  /** One additive, radial-gradient decal under every street-lamp head, draped on the ground (single draw). */
   private buildLightPools() {
     const lamps = this.scenery.filter((p) => p.asset === 'SM_StreetLight');
     const cv = document.createElement('canvas');
@@ -77,21 +77,30 @@ export class TestTrack {
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       polygonOffset: true, polygonOffsetFactor: -4,
     });
-    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    const im = new THREE.InstancedMesh(geo, mat, lamps.length);
+    // Each pool is draped over the ground (road / terrain height per vertex, 1 cm up) instead of a flat sheet
+    // floating 12 cm high: a flat sheet drew its glow over the bottom of any tyre standing in it (tyres looked
+    // sunk into the road at night) and floated even higher on slopes. All pools merge into one draw.
+    const N = 12;
+    const SIZE = 20;
+    const pools: THREE.BufferGeometry[] = [];
+    for (const p of lamps) {
+      const s = p.scale;
+      const cx = p.x + Math.sin(p.yaw) * LAMP_OFFSET[2] * s;
+      const cz = p.z + Math.cos(p.yaw) * LAMP_OFFSET[2] * s;
+      const g = new THREE.PlaneGeometry(SIZE, SIZE, N, N).rotateX(-Math.PI / 2);
+      const pos = g.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const x = cx + pos.getX(i);
+        const z = cz + pos.getZ(i);
+        pos.setXYZ(i, x, this.layout.heightAt(x, z) + 0.01, z);
+      }
+      g.deleteAttribute('normal');
+      pools.push(g);
+    }
+    const im = new THREE.Mesh(mergeGeometries(pools), mat);
     im.name = 'LampPools';
     im.frustumCulled = false;
     im.renderOrder = 2;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    lamps.forEach((p, i) => {
-      const s = p.scale;
-      const x = p.x + Math.sin(p.yaw) * LAMP_OFFSET[2] * s;
-      const z = p.z + Math.cos(p.yaw) * LAMP_OFFSET[2] * s;
-      const y = this.layout.heightAt(x, z) + 0.12;
-      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(20, 1, 20));
-      im.setMatrixAt(i, m);
-    });
     this.group.add(im);
     return im;
   }

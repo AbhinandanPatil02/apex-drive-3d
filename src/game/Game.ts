@@ -312,6 +312,18 @@ export class Game {
         this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);
         this.rig.snap();
       },
+      /** test helper: per wheel, tyre bottom minus the visible ground under it (m; negative = tyre sunk in) */
+      tyreGaps: () => {
+        const ray = new THREE.Raycaster();
+        const targets = this.scene.children.filter((o) => o !== this.car.model.root);
+        const r = this.carCfg.wheel.radius;
+        return this.car.model.wheels.map((w) => {
+          const c = w.getWorldPosition(new THREE.Vector3());
+          ray.set(new THREE.Vector3(c.x, c.y + 3, c.z), new THREE.Vector3(0, -1, 0));
+          const hit = ray.intersectObjects(targets, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
+          return hit ? { gap: +(c.y - r - hit.point.y).toFixed(3), on: hit.object.name } : { gap: null, on: '' };
+        });
+      },
       /** test helper: place the car on road `road` at fraction t (0..1), facing the travel direction */
       toRoad: (road: number, t: number) => {
         const r = this.track.layout.roads[road];
