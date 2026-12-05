@@ -1,6 +1,6 @@
 {
   "lod1": {
-    "triangles": 16529,
+    "triangles": 11871,
     "objects": {
       "Body": 5348,
       "Glass": 496,
@@ -20,11 +20,9 @@
       "Diffuser": 96,
       "Vent0L": 96,
       "Vent0L_Lip": 152,
-      "Vent0L_Fins": 2144,
       "Vent0R": 96,
       "Vent0R_Lip": 152,
-      "Vent0R_Fins": 2144,
-      "Scoop": 489,
+      "Scoop": 119,
       "Wheel_FL": 756,
       "Caliper_FL": 12,
       "Wheel_FR": 756,
@@ -87,5 +85,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\muscle_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\muscle_side.png"
   ],
-  "seconds": 6.5
+  "seconds": 9.4
 }

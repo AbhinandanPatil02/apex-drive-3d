@@ -762,7 +762,7 @@ def build_vents(spec, M, body, col):
             lip = _vent_lip(tag + "_Lip", opening, M["paint"], col, lip_h, lip_w)  # body-coloured edge, like a pressed panel
             if lip:
                 out.append(lip)
-            if fins:
+            if fins and spec.get("_lod", 0) == 0:  # louvre blades only on the close-up model
                 strips = []
                 span = ax1 - ax0
                 m = abs(span) * max(0.05, q * 0.45)
@@ -1034,7 +1034,7 @@ def build_scoop(spec, body, M, col):
         return loc.z if hit else None
 
     bm = bmesh.new()
-    nsec, nx = 16, 14
+    nsec, nx = (16, 14) if spec.get("_lod", 0) == 0 else (6, 8)
     rings = []
     for j in range(nsec + 1):
         t = j / nsec
@@ -1072,6 +1072,7 @@ def build_scoop(spec, body, M, col):
 
 def build_car(spec, lod):
     common.reset_scene()
+    spec["_lod"] = lod  # lets detail builders (vent blades, scoop) simplify the distant model
     M = make_materials(spec)
     col = common.collection(f"COL_{spec['name'].title()}_LOD{lod}")
     common.step(f"building {spec['name']} LOD{lod}")

@@ -15,7 +15,9 @@
     "build:server": "tsc --noEmit -p worker/tsconfig.json && wrangler deploy --config worker/wrangler.jsonc --dry-run --outdir dist-server",
     "test:mp": "playwright test tests/m6-multiplayer.spec.ts",
     "dev:mp": "node tools/dev-mp.ts",
-    "test:server": "node tests/mp-server-sanity.ts"
+    "test:server": "node tests/mp-server-sanity.ts",
+    "budget": "node tools/asset-budget.ts",
+    "textures": "node tools/ktx2-textures.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
