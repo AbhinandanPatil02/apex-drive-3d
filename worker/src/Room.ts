@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  PROTOCOL_VERSION, MAX_PLAYERS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
+  PROTOCOL_VERSION, MAX_PLAYERS, COUNTDOWN_MS, LOAD_TIMEOUT_MS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
   ERROR_TEXT, cleanNickname, isCarId, isCarState, parseJson,
   type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState,
 } from '../../shared/protocol.ts';
@@ -24,6 +24,8 @@ interface Meta {
   startAt: number | null;
   /** when the last player left (0 = not empty) */
   emptySince: number;
+  /** countdown: start anyway at this time if someone hasn't loaded */
+  loadDeadline?: number;
 }
 
 /** per-socket data that survives hibernation */
@@ -31,7 +33,6 @@ interface Attachment {
   id: string;
 }
 
-const COUNTDOWN_MS = 4000;
 /** per-connection message budget: refill rate (msg/s) and burst */
 const RATE = 40;
 const BURST = 60;
@@ -137,12 +138,20 @@ export class Room extends DurableObject<Env> {
         // grid order = join order; disconnected players are left out of the grid
         const grid = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt);
         grid.forEach((q, i) => (q.slot = i));
+        for (const q of this.players.values()) q.loaded = false;
         this.meta.phase = 'countdown';
-        this.meta.startAt = Date.now() + COUNTDOWN_MS;
+        this.meta.startAt = null; // set once everyone has loaded the track
+        this.meta.loadDeadline = Date.now() + LOAD_TIMEOUT_MS;
         this.lastState.clear();
         await this.scheduleAlarm();
         break;
       }
+      case 'loaded':
+        if (this.meta.phase !== 'countdown' || p.loaded) return;
+        p.loaded = true;
+        this.maybeStartCountdown();
+        await this.scheduleAlarm();
+        break;
       case 'toLobby':
         if (!p.host) return this.fail(ws, 'not_host', false);
         this.meta.phase = 'lobby';
@@ -182,7 +191,7 @@ export class Room extends DurableObject<Env> {
       const hasHost = [...this.players.values()].some((q) => q.host);
       p = {
         id: crypto.randomUUID().slice(0, 8), name, car: m.car, paint: validPaint(m.paint), ready: false, connected: true,
-        host: !hasHost, slot: this.players.size, token: crypto.randomUUID(), joinedAt: now, lostAt: 0,
+        host: !hasHost, slot: this.players.size, loaded: false, token: crypto.randomUUID(), joinedAt: now, lostAt: 0,
       };
       this.players.set(p.id, p);
     }
@@ -193,7 +202,13 @@ export class Room extends DurableObject<Env> {
     this.broadcastRoom(ws);
   }
 
-  async webSocketClose(ws: WebSocket, code: number) {
+  async webSocketClose(ws: WebSocket, code: number, reason: string) {
+    // finish the closing handshake, or the client's onclose only fires after its own timeout
+    try {
+      ws.close(code === 1005 || code === 1006 ? 1000 : code, reason);
+    } catch {
+      // already closed
+    }
     await this.dropSocket(ws, code === 1000);
   }
 
@@ -219,6 +234,7 @@ export class Room extends DurableObject<Env> {
       p.ready = false;
     }
     this.passHost();
+    this.maybeStartCountdown();
     if (this.players.size === 0 || ![...this.players.values()].some((q) => q.connected)) {
       this.meta.emptySince ||= Date.now();
     }
@@ -270,8 +286,21 @@ export class Room extends DurableObject<Env> {
     if (changed) this.broadcastRoom();
   }
 
+  /** everyone connected has loaded (or the load timeout passed): 3-2-1 */
+  private maybeStartCountdown(force = false) {
+    if (this.meta.phase !== 'countdown' || this.meta.startAt) return;
+    const online = [...this.players.values()].filter((q) => q.connected);
+    if (force || online.every((q) => q.loaded)) this.meta.startAt = Date.now() + COUNTDOWN_MS;
+  }
+
   /** countdown → racing once the start time has passed */
   private async tickPhase(): Promise<boolean> {
+    if (this.meta.phase === 'countdown' && !this.meta.startAt && this.meta.loadDeadline && Date.now() >= this.meta.loadDeadline) {
+      this.maybeStartCountdown(true);
+      await this.save();
+      this.broadcastRoom();
+      return true;
+    }
     if (this.meta.phase === 'countdown' && this.meta.startAt && Date.now() >= this.meta.startAt) {
       this.meta.phase = 'racing';
       await this.save();
@@ -285,6 +314,7 @@ export class Room extends DurableObject<Env> {
     const times: number[] = [];
     for (const p of this.players.values()) if (!p.connected && p.lostAt) times.push(p.lostAt + RECONNECT_GRACE_MS);
     if (this.meta.phase === 'countdown' && this.meta.startAt) times.push(this.meta.startAt);
+    if (this.meta.phase === 'countdown' && !this.meta.startAt && this.meta.loadDeadline) times.push(this.meta.loadDeadline);
     if (this.meta.emptySince) times.push(this.meta.emptySince + EMPTY_ROOM_TTL_MS);
     if (times.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...times)));
     else await this.ctx.storage.deleteAlarm();
@@ -336,7 +366,7 @@ export class Room extends DurableObject<Env> {
       startAt: this.meta.startAt,
       players: [...this.players.values()]
         .sort((a, b) => a.joinedAt - b.joinedAt)
-        .map(({ id, name, car, paint, ready, connected, host, slot }) => ({ id, name, car, paint, ready, connected, host, slot })),
+        .map(({ id, name, car, paint, ready, connected, host, slot, loaded }) => ({ id, name, car, paint, ready, connected, host, slot, loaded: !!loaded })),
     };
   }
 

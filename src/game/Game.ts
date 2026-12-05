@@ -15,6 +15,11 @@ import { SHADOW_MAP_SIZE, loadSettings, saveSettings, type Settings } from '../c
 import { CarAudio } from '../audio/CarAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
+import type { NetClient } from '../net/NetClient.ts';
+import { RemoteCars } from '../net/RemoteCars.ts';
+import {
+  STATE_HZ, LIGHT_HEAD, LIGHT_HIGH, LIGHT_BRAKE, LIGHT_REVERSE, LIGHT_IND_L, LIGHT_IND_R, LIGHT_BOOST, type CarState, type RoomInfo,
+} from '../../shared/protocol.ts';
 
 const STEP = 1 / 60;
 
@@ -34,6 +39,14 @@ export class Game {
   private menu!: PauseMenu;
   readonly settings: Settings = loadSettings();
   private paused = false;
+  // multiplayer
+  private net?: NetClient;
+  private remote?: RemoteCars;
+  private sendAcc = 0;
+  private spawnPos = new THREE.Vector3();
+  private spawnYaw = 0;
+  private countdownEl = document.createElement('div');
+  private lastCount = '';
   private crashFlash = document.createElement('div');
   private toast = document.createElement('div');
   private toastTimer = 0;
@@ -51,7 +64,7 @@ export class Game {
   private laps!: LapTracker;
   private lapPrev = new THREE.Vector3();
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay } = {}) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -87,7 +100,13 @@ export class Game {
       letterSpacing: '0.04em', pointerEvents: 'none', opacity: '0', transition: 'opacity .25s',
     } satisfies Partial<CSSStyleDeclaration>);
     this.toast.dataset.testid = 'toast';
-    this.container.append(this.crashFlash, this.toast);
+    Object.assign(this.countdownEl.style, {
+      position: 'fixed', top: '30%', left: '50%', transform: 'translate(-50%,-50%)', pointerEvents: 'none',
+      font: '800 120px system-ui, sans-serif', color: '#fff', textShadow: '0 6px 30px rgba(0,0,0,.6)', display: 'none',
+      letterSpacing: '0.04em',
+    } satisfies Partial<CSSStyleDeclaration>);
+    this.countdownEl.dataset.testid = 'countdown';
+    this.container.append(this.crashFlash, this.toast, this.countdownEl);
   }
 
   setTimeOfDay(t: TimeOfDay) {
@@ -115,7 +134,7 @@ export class Game {
       this.menu.close();
       this.renderer.domElement.focus();
     }
-    this.audio.setPaused(p);
+    if (!this.net) this.audio.setPaused(p); // online the world keeps running behind the menu
     this.touch.enabled = !p;
     this.keys.takePresses(); // drop anything pressed while the menu was open
     this.touch.takePresses();
@@ -123,13 +142,74 @@ export class Game {
 
   /** Back to the grid, lap timing cleared. */
   private restart() {
-    this.car.reset(this.track.spawn.pos.clone(), this.track.spawn.yaw);
+    this.car.reset(this.spawnPos.clone(), this.spawnYaw);
     this.rig.snap();
     this.laps.reset();
-    this.lapPrev.copy(this.track.spawn.pos);
+    this.lapPrev.copy(this.spawnPos);
     this.indicator = 'off';
     this.setPaused(false);
     this.showToast('Restarted');
+  }
+
+  /** Online: other players' cars, room updates, connection status. */
+  private attachNet(net: NetClient) {
+    this.remote = new RemoteCars(RAPIER, this.world, net.you);
+    this.scene.add(this.remote.group);
+    const onRoom = (room: RoomInfo) => this.remote?.sync(room.players);
+    if (net.room) onRoom(net.room);
+    net.on('room', onRoom);
+    net.on('state', (id, st) => this.remote?.push(id, st));
+    net.on('status', (st) => {
+      if (st === 'reconnecting') this.showToast('Connection lost: reconnecting…');
+      else if (st === 'open') this.showToast('Reconnected');
+    });
+    net.on('error', (e, fatal) => {
+      if (fatal) {
+        this.showToast(e.message);
+        this.toastTimer = 6;
+      }
+    });
+  }
+
+  private packState(): CarState {
+    const p = this.car.physics;
+    const t = p.body.translation();
+    const q = p.body.rotation();
+    const v = p.body.linvel();
+    const L = this.lights;
+    const ind = this.indicator;
+    const bits = (L.head ? LIGHT_HEAD : 0) | (L.head === 2 ? LIGHT_HIGH : 0) | (L.brake ? LIGHT_BRAKE : 0) | (L.reverse ? LIGHT_REVERSE : 0)
+      | (ind === 'left' || ind === 'hazard' ? LIGHT_IND_L : 0) | (ind === 'right' || ind === 'hazard' ? LIGHT_IND_R : 0)
+      | (p.boosting ? LIGHT_BOOST : 0);
+    const r = (x: number, k = 1000) => Math.round(x * k) / k; // ~mm / 0.001 precision keeps packets small
+    return [Math.round(this.net!.serverNow()), r(t.x), r(t.y), r(t.z), r(q.x, 1e4), r(q.y, 1e4), r(q.z, 1e4), r(q.w, 1e4),
+      r(v.x, 100), r(v.y, 100), r(v.z, 100), r(p.steerAngle), r(p.wheelSpin(0) % (Math.PI * 2), 100), bits, r(p.speedKmh, 10)];
+  }
+
+  /** online countdown: car held on the grid until the server's start time; returns true while held */
+  private countdown(): boolean {
+    const room = this.net?.room;
+    let text = '';
+    let held = false;
+    if (room?.phase === 'countdown' && !room.startAt) {
+      held = true;
+      text = '';
+      this.countdownEl.dataset.waiting = '1';
+    } else if (room?.phase === 'countdown' && room.startAt) {
+      const left = room.startAt - this.net!.serverNow();
+      if (left > 0) {
+        held = true;
+        text = left > 3000 ? '' : String(Math.ceil(left / 1000));
+      } else text = 'GO';
+    } else if (room?.phase === 'racing' && room.startAt && this.net!.serverNow() - room.startAt < 900) text = 'GO';
+    if (text !== this.lastCount) {
+      this.lastCount = text;
+      this.countdownEl.textContent = text;
+      this.countdownEl.style.display = text ? 'block' : 'none';
+      this.countdownEl.style.color = text === 'GO' ? '#4ade80' : '#fff';
+      if (text) this.audio.uiClick();
+    }
+    return held;
   }
 
   private onLapEvents(events: LapEvent[]) {
@@ -156,16 +236,23 @@ export class Game {
     this.track = new TestTrack(RAPIER, this.world, aniso);
     this.scene.add(this.track.group);
     const layout = this.track.layout;
+    // online: each player starts in their own grid box
+    this.net = this.opts.net;
+    const slots = layout.gridSlots();
+    const slot = slots[(this.net?.me?.slot ?? 0) % slots.length];
+    this.spawnPos.copy(this.net ? slot.pos : this.track.spawn.pos);
+    this.spawnYaw = this.net ? slot.yaw : this.track.spawn.yaw;
     const [, , car] = await Promise.all([
       this.lighting.loadSky(this.renderer, 'assets/hdri/sky_day_2k.hdr'),
       this.track.ready,
-      Car.create(RAPIER, this.world, this.carCfg, this.track.spawn.pos, this.track.spawn.yaw, (x, z) => layout.surfaceAt(x, z)),
+      Car.create(RAPIER, this.world, this.carCfg, this.spawnPos, this.spawnYaw, (x, z) => layout.surfaceAt(x, z)),
     ]);
     this.car = car;
     this.scene.add(car.model.root);
     this.lighting.attachHeadlights(car.model.root);
     this.laps = new LapTracker(circuitGates(layout));
-    this.lapPrev.copy(this.track.spawn.pos);
+    this.lapPrev.copy(this.spawnPos);
+    if (this.net) this.attachNet(this.net);
     this.setTimeOfDay(this.opts.time ?? (new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day'));
     this.hud.setMap({
       roads: layout.roads.map((r, i) => ({ pts: r.samples.filter((_, k) => k % 4 === 0), closed: r.closed, main: i === 0 })),
@@ -182,7 +269,10 @@ export class Game {
     this.menu = new PauseMenu(this.container, this.settings, this.keys.bindings, {
       resume: () => this.setPaused(false),
       restart: () => this.restart(),
-      toMenu: () => location.assign(location.pathname), // main menu arrives in M5; for now: fresh start
+      toMenu: () => {
+        this.net?.leave();
+        location.assign(location.pathname);
+      },
       setCamera: (m: CameraMode) => this.rig.setMode(m),
       cameraMode: () => this.rig.mode,
       changed: (st) => this.applySettings(st),
@@ -216,6 +306,10 @@ export class Game {
   start() {
     this.last = performance.now();
     this.renderer.setAnimationLoop(this.frame);
+    this.net?.loaded();
+    this.net?.on('status', (st) => {
+      if (st === 'open' && this.net?.room?.phase === 'countdown') this.net.loaded(); // reconnected mid-countdown
+    });
   }
 
   private resize = () => {
@@ -247,6 +341,7 @@ export class Game {
       if (action === 'pause') this.setPaused(true);
       else if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
+      else if (action === 'nextCar' && this.net) this.showToast('Change car in the lobby');
       else if (action === 'nextCar') {
         // switch car: reload with the next one (keeps ?time= and other params)
         const next = CAR_ORDER[(CAR_ORDER.indexOf(this.carCfg.id) + 1) % CAR_ORDER.length];
@@ -295,13 +390,18 @@ export class Game {
   private frame = (now: number) => {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    if (this.paused) {
+    if (this.paused && !this.net) {
       // frozen world behind the menu (Esc in the menu resumes)
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
       this.renderer.render(this.scene, this.camera);
       return;
     }
-    this.readInput(dt);
+    if (this.paused) {
+      // online: the race goes on behind the menu; the car just coasts to a stop
+      for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
+      Object.assign(this.input, { throttle: 0, brake: 0.6, steer: 0, handbrake: false, boost: false });
+    } else this.readInput(dt);
+    if (this.countdown()) Object.assign(this.input, { throttle: 0, brake: 1, steer: this.input.steer, handbrake: true, boost: false });
     this.acc += dt;
     const p = this.car.physics;
     while (this.acc >= STEP) {
@@ -316,6 +416,14 @@ export class Game {
       this.acc -= STEP;
     }
     this.car.render(this.acc / STEP);
+    if (this.net) {
+      this.sendAcc += dt;
+      if (this.sendAcc >= 1 / STATE_HZ) {
+        this.sendAcc %= 1 / STATE_HZ;
+        this.net.sendState(this.packState());
+      }
+      this.remote?.update(this.net.serverNow(), (this.net.serverNow() / 1000 * 1.5) % 1 < 0.5);
+    }
     // checkpoints / laps (a jump of more than 15 m in one frame is a reset or teleport, not driving)
     const cp = this.car.renderPos;
     if (cp.distanceTo(this.lapPrev) < 15) this.onLapEvents(this.laps.update(this.lapPrev.x, this.lapPrev.z, cp.x, cp.z, now));
@@ -359,7 +467,7 @@ export class Game {
       lights: this.lights, indicator: this.indicator,
       lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: L.bestLapMs, lastMs: L.lastLapMs },
       position: null, // single player free drive; races fill this in M7
-      map: { x: cp.x, z: cp.z, heading: Math.atan2(fwd.x, fwd.z) },
+      map: { x: cp.x, z: cp.z, heading: Math.atan2(fwd.x, fwd.z), others: this.remote?.mapDots() },
       stats: { calls: info.calls, triangles: info.triangles },
     });
   };
@@ -389,6 +497,13 @@ export class Game {
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       scenery: () => this.track.view?.stats() ?? {},
       setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
+      /** online: who am I, room, remote car positions, connection */
+      net: () => this.net && {
+        you: this.net.you, status: this.net.status, room: this.net.room, rtt: this.net.rtt,
+        remotes: this.remote?.positions() ?? {}, countdown: this.lastCount,
+      },
+      /** test helper: drop the network connection (the client reconnects with its token) */
+      dropNet: () => this.net?.dropForTest(),
       /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
       teleport: (x: number, z: number, yaw: number) => {
         this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);

@@ -18,14 +18,14 @@ test('M5 flow: main menu → settings/controls/about → car select (back) → m
   await expect(menu).toBeVisible();
   await expect(menu).toHaveAttribute('data-loaded', 'sports', { timeout: 30_000 });
   await expect(page.getByRole('heading', { name: /APEX DRIVE 3D/ })).toBeVisible();
-  await expect(page.getByTestId('mm-multi')).toBeDisabled();
+  await expect(page.getByTestId('mm-multi')).toBeEnabled();
   await page.waitForTimeout(800);
   await page.screenshot({ path: 'test-shots/m5-main-menu.png' });
 
   // keyboard focus moves through the items
   await expect(page.getByTestId('mm-free')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByTestId('mm-settings')).toBeFocused();
+  await expect(page.getByTestId('mm-multi')).toBeFocused();
 
   // Settings (standalone pause-menu tabs, no Game tab) + Esc closes
   await page.getByTestId('mm-settings').click();

@@ -13,7 +13,7 @@ export interface HudData {
   indicator: 'off' | 'left' | 'right' | 'hazard';
   lap: { started: boolean; lap: number; total: number | null; currentMs: number; bestMs: number; lastMs: number };
   position: { pos: number; of: number } | null;
-  map: { x: number; z: number; heading: number };
+  map: { x: number; z: number; heading: number; others?: { x: number; z: number }[] };
   stats: { calls: number; triangles: number };
 }
 
@@ -89,6 +89,7 @@ export class Hud {
   // minimap is SVG (a second <canvas> on the page would confuse tooling that looks for the game canvas)
   private mapSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   private mapCar?: SVGPolygonElement;
+  private mapDots: SVGCircleElement[] = [];
   private mapXf = { cx: 0, cz: 0, scale: 1 };
   private readonly mapSize = 200;
   private frames = 0;
@@ -264,6 +265,27 @@ export class Hud {
     this.icons.hazard.classList.toggle('on', d.indicator === 'hazard' && ind.indL);
     this.icons.brake.classList.toggle('on', d.lights.brake);
 
+    // other players: dots under the own marker
+    const others = d.map.others ?? [];
+    while (this.mapDots.length < others.length) {
+      const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      c.setAttribute('r', '4.2');
+      c.setAttribute('fill', '#5aa9ff');
+      c.setAttribute('stroke', 'rgba(0,0,0,.7)');
+      c.setAttribute('stroke-width', '1.4');
+      c.dataset.testid = 'map-dot';
+      if (this.mapCar) this.mapSvg.insertBefore(c, this.mapCar);
+      else this.mapSvg.appendChild(c);
+      this.mapDots.push(c);
+    }
+    this.mapDots.forEach((c, i) => {
+      const o = others[i];
+      c.style.display = o ? '' : 'none';
+      if (!o) return;
+      const [u, v] = this.toMap(o.x, o.z);
+      c.setAttribute('cx', u.toFixed(1));
+      c.setAttribute('cy', v.toFixed(1));
+    });
     // minimap car marker (world yaw 0 = +Z = up; +X is drawn to the left)
     if (this.mapCar) {
       const [u, v] = this.toMap(d.map.x, d.map.z);

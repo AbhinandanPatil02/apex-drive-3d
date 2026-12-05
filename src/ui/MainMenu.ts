@@ -6,7 +6,7 @@ import { DEFAULT_BINDINGS, type Action } from '../controls/Keyboard.ts';
 import { loadSettings, saveSettings } from '../config/settings.ts';
 import { PauseMenu } from './PauseMenu.ts';
 
-export type MenuChoice = 'free';
+export type MenuChoice = 'free' | 'multi';
 
 const css = `
 .mm{position:fixed;inset:0;z-index:25;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f5;background:#07090c;overflow:hidden}
@@ -78,7 +78,7 @@ export class MainMenu {
         <h1>APEX <span>DRIVE</span> 3D</h1>
         <div class="tag">Day &amp; night driving · races with friends</div>
         <button class="item primary" data-act="free" data-testid="mm-free">Free Drive <small>Offline</small></button>
-        <button class="item" data-act="multi" data-testid="mm-multi" disabled>Multiplayer <small>Coming soon</small></button>
+        <button class="item" data-act="multi" data-testid="mm-multi">Multiplayer <small>Up to 6</small></button>
         <button class="item" data-act="settings" data-testid="mm-settings">Settings</button>
         <button class="item" data-act="controls" data-testid="mm-controls">Controls</button>
         <button class="item" data-act="about" data-testid="mm-about">About</button>
@@ -111,6 +111,7 @@ export class MainMenu {
     this.root.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'free') this.done('free');
+      else if (act === 'multi') this.done('multi');
       else if (act === 'settings') this.settingsMenu.open(1);
       else if (act === 'controls') this.settingsMenu.open(4);
       else if (act === 'about') this.openAbout(true);

@@ -212,6 +212,10 @@ export class NetClient {
   start() {
     this.send({ t: 'start' });
   }
+  /** the game has loaded the track and is on the grid */
+  loaded() {
+    this.send({ t: 'loaded' });
+  }
   toLobby() {
     this.send({ t: 'toLobby' });
   }

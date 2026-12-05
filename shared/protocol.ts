@@ -13,6 +13,10 @@ export const MAX_MESSAGE_BYTES = 2048;
 export const LAPS_MIN = 1;
 export const LAPS_MAX = 5;
 export const LAPS_DEFAULT = 3;
+/** after everyone has loaded: 3-2-1 */
+export const COUNTDOWN_MS = 3500;
+/** start anyway if someone takes longer than this to load */
+export const LOAD_TIMEOUT_MS = 20_000;
 
 /** Room codes: 6 characters with no look-alikes (no 0/O, 1/I/L). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -60,6 +64,8 @@ export interface PlayerInfo {
   host: boolean;
   /** grid slot (0-based), fixed when the race starts */
   slot: number;
+  /** in the game and ready to race (countdown waits for everyone or a timeout) */
+  loaded: boolean;
 }
 
 export interface RoomInfo {
@@ -67,7 +73,7 @@ export interface RoomInfo {
   phase: Phase;
   laps: number;
   players: PlayerInfo[];
-  /** server time (ms) when the countdown ends / the race started */
+  /** server time (ms) when the countdown ends / the race started; null while waiting for everyone to load */
   startAt: number | null;
 }
 
@@ -98,6 +104,7 @@ export type ClientMsg =
   | { t: 'car'; car: CarId; paint: number | null }
   | { t: 'laps'; laps: number } // host only
   | { t: 'start' } // host only
+  | { t: 'loaded' } // my game finished loading (countdown waits for everyone)
   | { t: 'state'; s: CarState }
   | { t: 'toLobby' } // host only (from results)
   | { t: 'ping'; c: number };
