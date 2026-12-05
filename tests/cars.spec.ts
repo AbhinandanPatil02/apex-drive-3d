@@ -4,7 +4,7 @@ type S = { speedKmh: number; gear: number };
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
 const shot = (n: string) => `${process.env.SHOT_DIR ?? 'test-results'}/${n}`;
 
-for (const id of ['sports', 'supercar', 'sedan']) {
+for (const id of ['sports', 'supercar', 'sedan', 'van']) {
   test(`car ${id}: loads, drives, stays in budget, console clean`, async ({ page }) => {
     const problems: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });

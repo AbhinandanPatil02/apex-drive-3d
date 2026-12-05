@@ -188,5 +188,37 @@ export const SEDAN: CarConfig = {
   paint: { color: 0x0a1a3c, metalness: 0.6, roughness: 0.3, clearcoat: 1 },
 };
 
-export const CARS: Record<string, CarConfig> = { sports: SPORTS, supercar: SUPERCAR, sedan: SEDAN };
-export const CAR_ORDER = ['sports', 'supercar', 'sedan'];
+/** Microvan: light, tall, rear-drive, soft and tippy-feeling but kept on its wheels; small eager engine. */
+export const VAN: CarConfig = {
+  ...SPORTS,
+  id: 'van',
+  name: 'Ranza Mini',
+  model: 'assets/models/cars/van.glb',
+  modelLod1: 'assets/models/cars/van_lod1.glb',
+  mass: 980,
+  centerOfMass: [0, 0.50, -0.05],
+  inertia: [1250, 1350, 520],
+  colliders: [
+    { half: [0.72, 0.30, 1.76], offset: [0, 0.52, 0] },
+    { half: [0.68, 0.36, 1.58], offset: [0, 1.30, -0.08] },
+  ],
+  wheel: { radius: 0.28, track: 1.26, axleFront: 1.19, axleRear: -0.87, connectionY: 0.50 },
+  suspension: { ...SPORTS.suspension, restLength: 0.30, stiffness: 20, compression: 2.4, relaxation: 3.0, maxTravel: 0.24, antiRollFront: 9000, antiRollRear: 6000 },
+  tyres: { ...SPORTS.tyres, gripFront: 1.05, gripRear: 1.08 },
+  engine: {
+    torqueCurve: [[800, 70], [2000, 100], [3200, 112], [4500, 108], [5600, 95], [6200, 82]],
+    idleRpm: 850,
+    redlineRpm: 6200,
+    engineBrakeNm: 35,
+  },
+  gearbox: { ...SPORTS.gearbox, ratios: [3.6, 2.15, 1.42, 1.0, 0.82], finalDrive: 4.3, upshiftRpm: 5900, downshiftRpm: 2300, shiftTime: 0.35 },
+  drive: 'RWD',
+  brakes: { maxForce: 11000, frontBias: 0.64, handbrakeForce: 3500 },
+  aero: { dragArea: 0.85, downforce: 0.05 },
+  maxSpeedKmh: 145,
+  cameras: { cockpit: [0.32, 1.40, 0.72], hood: [0, 1.30, 1.55] },
+  paint: { color: 0x9a9da2, metalness: 0.25, roughness: 0.38, clearcoat: 0.6 },
+};
+
+export const CARS: Record<string, CarConfig> = { sports: SPORTS, supercar: SUPERCAR, sedan: SEDAN, van: VAN };
+export const CAR_ORDER = ['sports', 'supercar', 'sedan', 'van'];

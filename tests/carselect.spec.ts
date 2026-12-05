@@ -9,7 +9,7 @@ test('car select: cards, paint, time, keyboard, Drive resolves the pick; console
   await page.goto('/dev/carselect.html');
   await expect(page.locator('[data-screen="car-select"]')).toBeVisible();
   await page.waitForFunction(() => document.querySelector('.cs')?.getAttribute('data-loaded') === 'sports', null, { timeout: 30_000 });
-  await expect(page.locator('.cs .card')).toHaveCount(3);
+  await expect(page.locator('.cs .card')).toHaveCount(4); // sports, supercar, sedan, van
   await page.waitForTimeout(600);
   await page.screenshot({ path: shot('carselect-sports.png') });
 

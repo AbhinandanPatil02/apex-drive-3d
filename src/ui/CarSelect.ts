@@ -39,6 +39,7 @@ const BLURB: Record<string, string> = {
   sports: 'Front-engine GT. Balanced, playful rear-drive handling and a convertible roof.',
   supercar: 'Mid-engine, all-wheel drive. The most power, grip and downforce.',
   sedan: 'Performance four-door. Low fastback, wide stance, front-wheel drive, forgiving.',
+  van: 'Boxy microvan with sliding doors. Light, rear-drive, small eager engine; leans in the corners.',
 };
 
 const css = `
