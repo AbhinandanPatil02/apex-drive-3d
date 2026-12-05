@@ -41,5 +41,10 @@ test('car select: phone landscape layout fits', async ({ browser }) => {
   await page.screenshot({ path: shot('carselect-phone.png') });
   const go = await page.getByRole('button', { name: 'Drive' }).boundingBox();
   expect(go && go.y + go.height <= 390 && go.x + go.width <= 844).toBe(true);
+  // the car stays visible: cards are one thin row at the top, controls one row at the bottom
+  const cards = await page.locator('.cs .card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+  expect(Math.max(...cards)).toBeLessThan(80);
+  const foot = await page.locator('.cs footer').boundingBox();
+  expect(foot!.y).toBeGreaterThan(300);
   await ctx.close();
 });

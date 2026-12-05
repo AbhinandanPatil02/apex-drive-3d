@@ -89,10 +89,29 @@ const css = `
 .cs .back{background:none;border:1px solid rgba(255,255,255,.15);color:#cfd5dd;font:inherit;font-size:14px;padding:12px 18px;border-radius:12px;cursor:pointer;min-height:48px}
 @media (max-width:760px),(max-height:520px){
   .cs{grid-template-rows:auto 1fr auto}
-  .cs .side{justify-self:stretch;margin:0 16px;width:auto;grid-template-columns:repeat(3,1fr);align-self:end;gap:8px}
+  .cs .side{justify-self:stretch;margin:0 16px;width:auto;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));align-self:end;gap:8px}
   .cs .card{padding:10px}
   .cs .card p,.cs .stats{display:none}
   .cs footer{padding:12px 16px 16px;gap:12px}
+}
+/* phones in landscape: one thin row of cards on top, one control row at the bottom, the car in between */
+@media (max-height:520px) and (orientation:landscape){
+  .cs header{display:none}
+  .cs{grid-template-rows:auto 1fr auto}
+  .cs .side{grid-row:1}
+  .cs footer{grid-row:3}
+  .cs .side{display:flex;align-self:start;margin:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));gap:8px;overflow-x:auto;scrollbar-width:none}
+  .cs .side::-webkit-scrollbar{display:none}
+  .cs .card{flex:1 0 140px;padding:8px 10px;border-radius:10px}
+  .cs .card h3{margin:0;font-size:14px;align-items:baseline;gap:6px}
+  .cs .card h3 small{font-size:10px}
+  .cs footer{flex-wrap:nowrap;gap:10px;padding:6px max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .cs .group{gap:5px}
+  .cs .label{display:none}
+  .cs .sw{width:28px;height:28px;flex:none}
+  .cs .seg button{padding:6px 10px;min-height:34px}
+  .cs .go{padding:10px 22px;min-height:44px;font-size:15px}
+  .cs .back{padding:10px 14px;min-height:44px}
 }
 `;
 
