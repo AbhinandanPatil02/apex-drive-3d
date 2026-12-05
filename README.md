@@ -140,6 +140,7 @@ compressed on the GPU. If one is missing it falls back to the JPG; add `?ktx2=0`
 | `npm run test:mp` | Multiplayer specs only |
 | `npm run test:physics`, `npm run test:logic`, `npm run test:server` | Quick Node checks: vehicle physics, checkpoint and lap logic, room server |
 | `npm run budget` | Asset budgets (see above) |
+| `npm run test:prod` | **Pre-deploy check.** Builds the production game against a production-mode server (wrangler with `ALLOWED_ORIGINS` set), then two browsers create a room, join by invite link and race. At M9, `ALLOWED_ORIGINS` is set to the Pages URL |
 
 Screenshots from test runs go to `test-shots/`.
 
