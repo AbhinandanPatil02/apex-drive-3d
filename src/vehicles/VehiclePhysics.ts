@@ -375,6 +375,38 @@ export class VehiclePhysics {
       const imp = Math.min(decelForce * dt, maxImpulse * 0.5);
       if (hmag > 0.05) this.body.applyImpulse({ x: (-v.x / hmag) * imp, y: 0, z: (-v.z / hmag) * imp }, true);
     }
+    // ---- racing-game handling assist: steering sets a target yaw rate that stays strong at speed, and the
+    // car's momentum is turned to follow its heading (speed is kept, not scrubbed off). Off for handbrake
+    // slides and reversing; reduced on grass.
+    let contacts = 0;
+    for (let i = 0; i < 4; i++) if (this.ctrl.wheelIsInContact(i)) contacts++;
+    const as = cfg.assist;
+    if (contacts >= 3 && this.speed > 2 && !input.handbrake && as.yawMax > 0) {
+      const surf = 1 - 0.45 * (this.offroadWheels / 4);
+      const w = this.body.angvel();
+      const vFactor = Math.min(1, this.speed / 7) / (1 + Math.pow(this.speed / as.fadeSpeed, 1.5));
+      const target = this.steerInput * as.yawMax * vFactor * surf;
+      const gain = (Math.abs(this.steerInput) > 0.02 ? as.yawGain : as.yawGain * 0.6) * surf;
+      this.body.setAngvel({ x: w.x, y: w.y + (target - w.y) * Math.min(1, gain * dt), z: w.z }, true);
+
+      // rotate horizontal velocity towards the heading (keeps |v|)
+      const lv = this.body.linvel();
+      const hs = Math.hypot(lv.x, lv.z);
+      const fx = fwd.x, fz = fwd.z;
+      const fl = Math.hypot(fx, fz);
+      if (hs > 2 && fl > 0.5) {
+        const velAng = Math.atan2(lv.x, lv.z);
+        const headAng = Math.atan2(fx / fl, fz / fl);
+        let d = headAng - velAng;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        if (Math.abs(d) < 1.2) {
+          const step = Math.sign(d) * Math.min(Math.abs(d), as.align * surf * dt);
+          const na = velAng + step;
+          this.body.setLinvel({ x: Math.sin(na) * hs, y: lv.y, z: Math.cos(na) * hs }, true);
+        }
+      }
+    }
+
     // nitro thrust (only with driven wheels on the ground)
     if (this.boosting && this.speedKmh < topSpeed) {
       let grounded = 0;

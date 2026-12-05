@@ -64,6 +64,9 @@ export interface CarConfig {
   aero: { dragArea: number; downforce: number };
   /** nitro boost: seconds of full boost, seconds to refill, extra push (m/s²), extra top speed */
   nitro: { duration: number; recharge: number; accel: number; extraTopSpeedKmh: number };
+  /** handling assist: max target yaw rate (rad/s), speed (m/s) where it starts fading, yaw blend (1/s),
+   *  velocity-to-heading alignment (rad/s) */
+  assist: { yawMax: number; fadeSpeed: number; yawGain: number; align: number };
   maxSpeedKmh: number;
   cameras: { cockpit: Vec3; hood: Vec3 };
 }
@@ -90,7 +93,7 @@ export const SPORTS: CarConfig = {
     antiRollFront: 26000,
     antiRollRear: 18000,
   },
-  tyres: { gripFront: 1.4, gripRear: 1.38, handbrakeGripRear: 0.55, sideStiffness: 1.0, scrub: 0.14, steerDrag: 0.05 },
+  tyres: { gripFront: 1.4, gripRear: 1.38, handbrakeGripRear: 0.55, sideStiffness: 1.0, scrub: 0.015, steerDrag: 0.005 },
   engine: {
     torqueCurve: [
       [900, 230], [2000, 330], [3500, 400], [5000, 420], [6200, 400], [7000, 360], [7400, 300],
@@ -110,9 +113,10 @@ export const SPORTS: CarConfig = {
   },
   drive: 'RWD',
   brakes: { maxForce: 21000, frontBias: 0.64, handbrakeForce: 5200 },
-  steering: { maxAngle: 0.58, highSpeedAngle: 0.06, fadeSpeed: 12, rate: 6, returnRate: 6.5, yawDamping: 0.12 },
+  steering: { maxAngle: 0.58, highSpeedAngle: 0.09, fadeSpeed: 16, rate: 6, returnRate: 6.5, yawDamping: 0.12 },
   aero: { dragArea: 0.39, downforce: 0.55 },
   nitro: { duration: 4, recharge: 9, accel: 4.5, extraTopSpeedKmh: 32 },
+  assist: { yawMax: 1.45, fadeSpeed: 34, yawGain: 10, align: 3 },
   maxSpeedKmh: 268,
   cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },
 };

@@ -1,4 +1,4 @@
-﻿// Headless physics checks for the vehicle model. Run: npm run test:physics
+// Headless physics checks for the vehicle model. Run: npm run test:physics
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS } from '../src/config/cars.ts';
 import { VehiclePhysics, type DriveInput, type SurfaceFn } from '../src/vehicles/VehiclePhysics.ts';
@@ -122,7 +122,7 @@ check('self-centres after release', Math.abs(w.car.steerInput) < 0.02 && Math.ab
   `pos=${w.car.steerInput.toFixed(3)} yaw=${yawTrace[yawTrace.length - 1].toFixed(3)} rad/s`);
 
 // ---------------- turn response: how fast the car itself rotates at 60 and 100 km/h
-for (const kmh of [60, 100]) {
+for (const kmh of [60, 100, 150, 220]) {
   const tw = flatWorld();
   run(tw, idle, 1);
   speedUp(tw, kmh);
@@ -130,8 +130,11 @@ for (const kmh of [60, 100]) {
   run(tw, { ...idle, throttle: 0.5, steer: 1 }, 1.5, undefined, () => yaws.push(tw.car.body.angvel().y));
   const steady = Math.max(...yaws.slice(-30));
   const t80 = (yaws.findIndex((y) => y >= steady * 0.8) + 1) / 60;
-  check(`turn response @${kmh}`, t80 < 0.55 && steady > (kmh === 60 ? 0.55 : 0.3),
-    `yaw rate ${steady.toFixed(2)} rad/s (${(steady * 57.3).toFixed(0)}°/s), 80% reached in ${t80.toFixed(2)} s`);
+  const rq = tw.car.body.rotation();
+  check(`upright in hard turn @${kmh}`, 1 - 2 * (rq.x * rq.x + rq.z * rq.z) > 0.9, `up.y=${(1 - 2 * (rq.x * rq.x + rq.z * rq.z)).toFixed(3)}`);
+  const need = kmh === 60 ? 0.75 : kmh === 100 ? 0.55 : kmh === 150 ? 0.38 : 0.25;
+  check(`turn response @${kmh}`, t80 < 0.55 && steady > need && tw.car.speedKmh > kmh * 0.85,
+    `yaw rate ${steady.toFixed(2)} rad/s (${(steady * 57.3).toFixed(0)}°/s), 80% in ${t80.toFixed(2)} s, speed after 1.5 s turn ${tw.car.speedKmh.toFixed(0)} km/h`);
 }
 
 // ---------------- nitro boost
@@ -161,7 +164,7 @@ run(w, idle, 1);
 speedUp(w, 80);
 run(w, { ...idle, steer: 0.7 }, 3);
 const cornerLoss = 80 - w.car.speedKmh;
-check('steering scrubs speed', cornerLoss > straightLoss * 1.6 && cornerLoss > 10,
+check('turning keeps speed', cornerLoss > straightLoss && cornerLoss < straightLoss + 10,
   `coast 3 s from 80: straight -${straightLoss.toFixed(1)} km/h, steering -${cornerLoss.toFixed(1)} km/h`);
 
 // ---------------- off-road: heightfield orientation, bumpiness, drag
