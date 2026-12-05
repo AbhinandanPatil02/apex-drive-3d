@@ -50,7 +50,16 @@ export interface CarConfig {
   awdFront?: number;
   brakes: { maxForce: number; frontBias: number; handbrakeForce: number };
   /** max lock = max(highSpeedAngle, maxAngle / (1 + (speed / fadeSpeed)^1.5)) */
-  steering: { maxAngle: number; highSpeedAngle: number; fadeSpeed: number; rate: number; returnRate: number };
+  steering: {
+    maxAngle: number;
+    highSpeedAngle: number;
+    fadeSpeed: number;
+    /** steering-wheel travel in full-locks per second when turning in / self-centring */
+    rate: number;
+    returnRate: number;
+    /** yaw-rate damping at speed (1/s) */
+    yawDamping: number;
+  };
   /** rolling resistance comes from the surface under each tyre (see trackLayout SURFACES) */
   aero: { dragArea: number; downforce: number };
   maxSpeedKmh: number;
@@ -99,7 +108,7 @@ export const SPORTS: CarConfig = {
   },
   drive: 'RWD',
   brakes: { maxForce: 21000, frontBias: 0.64, handbrakeForce: 5200 },
-  steering: { maxAngle: 0.56, highSpeedAngle: 0.045, fadeSpeed: 9, rate: 2.6, returnRate: 4.2 },
+  steering: { maxAngle: 0.56, highSpeedAngle: 0.045, fadeSpeed: 9, rate: 2.4, returnRate: 3.4, yawDamping: 0.35 },
   aero: { dragArea: 0.39, downforce: 0.55 },
   maxSpeedKmh: 268,
   cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },

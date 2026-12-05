@@ -116,9 +116,10 @@ export class CarModel {
     this.wheels[i].rotation.x = spin;
   }
 
-  setSteeringWheel(steerAngle: number) {
+  /** @param position steering-wheel position -1..1 (about ±140° of wheel rotation) */
+  setSteeringWheel(position: number) {
     if (!this.steeringWheel) return;
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -steerAngle * 2.6);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -position * 2.45);
     this.steeringWheel.quaternion.copy(this.steeringBase).multiply(q);
   }
 

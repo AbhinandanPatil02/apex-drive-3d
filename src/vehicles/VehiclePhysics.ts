@@ -41,6 +41,9 @@ export class VehiclePhysics {
   gear = 1; // -1 reverse, 1..n forward
   rpm: number;
   steerAngle = 0;
+  /** steering-wheel position -1..1 (smoothed driver input) */
+  steerInput = 0;
+  private steerVel = 0;
   speed = 0; // signed forward speed, m/s
   throttleOut = 0;
   braking = false;
@@ -295,10 +298,24 @@ export class VehiclePhysics {
     // ~0.40 rad at 18 km/h, ~0.12 rad at 80 km/h, ~0.05 rad at 150 km/h for the sports car.
     const st = cfg.steering;
     const maxA = Math.max(st.highSpeedAngle, st.maxAngle / (1 + Math.pow(absSpeed / st.fadeSpeed, 1.5)));
-    const target = input.steer * maxA;
-    const growing = Math.abs(target) > Math.abs(this.steerAngle) && Math.sign(target) === Math.sign(this.steerAngle || target);
-    const delta = target - this.steerAngle;
-    this.steerAngle += Math.sign(delta) * Math.min(Math.abs(delta), (growing ? st.rate : st.returnRate) * dt);
+    // Steering-wheel position (-1..1) moves like a driver's hands: eases in, is rate-limited (slower at speed)
+    // and self-centres smoothly. Digital keys therefore give progressive, smooth turn-in.
+    const target = Math.max(-1, Math.min(1, input.steer));
+    const turningIn = Math.abs(target) > Math.abs(this.steerInput) && Math.sign(target) === Math.sign(this.steerInput || target);
+    const hands = 0.55 + 0.45 / (1 + absSpeed / 30);
+    const rate = (turningIn ? st.rate : st.returnRate) * hands;
+    const desiredVel = Math.max(-rate, Math.min(rate, (target - this.steerInput) * 7));
+    this.steerVel += (desiredVel - this.steerVel) * Math.min(1, dt * 12);
+    this.steerInput = Math.max(-1, Math.min(1, this.steerInput + this.steerVel * dt));
+    if (target === 0 && Math.abs(this.steerInput) < 0.002) this.steerInput = this.steerVel = 0;
+    this.steerAngle = this.steerInput * maxA;
+
+    // yaw stability (tyre self-aligning / chassis damping): calms twitchy rotation at speed, not during handbrake slides
+    if (!input.handbrake && absSpeed > 5) {
+      const w = this.body.angvel();
+      const k = st.yawDamping * Math.min(1, absSpeed / 30) * dt;
+      this.body.setAngvel({ x: w.x, y: w.y * (1 - k), z: w.z }, true);
+    }
 
     // ---- surface under each wheel (from the previous step's contact points)
     let rollingLoad = 0;
@@ -394,7 +411,7 @@ export class VehiclePhysics {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.gear = 1;
-    this.steerAngle = 0;
+    this.steerAngle = this.steerInput = this.steerVel = 0;
     this.rpm = this.cfg.engine.idleRpm;
     this.crash = 0;
   }

@@ -57,7 +57,7 @@ export class Car {
     root.quaternion.copy(this.renderQuat);
     const p = this.physics;
     for (let i = 0; i < 4; i++) this.model.setWheel(i, p.wheelLocalY(i), p.steerAngle, p.wheelSpin(i));
-    this.model.setSteeringWheel(p.steerAngle);
+    this.model.setSteeringWheel(p.steerInput);
   }
 
   reset(pos?: THREE.Vector3, yaw?: number) {

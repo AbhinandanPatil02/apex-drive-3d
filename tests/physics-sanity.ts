@@ -104,6 +104,23 @@ check('handbrake rotates car', Math.abs(w.car.body.angvel().y) > 0.6, `yawRate=$
 const up = w.car.body.rotation();
 check('stays upright', 1 - 2 * (up.x * up.x + up.z * up.z) > 0.9, 'up.y > 0.9');
 
+// ---------------- smooth steering: key press eases in, release self-centres smoothly
+w = flatWorld();
+run(w, idle, 1);
+speedUp(w, 60);
+const trace: number[] = [];
+run(w, { ...idle, throttle: 0.4, steer: 1 }, 0.8, undefined, () => trace.push(w.car.steerInput));
+const at = (s: number) => trace[Math.round(s * 60) - 1];
+let maxJump = 0;
+for (let i = 1; i < trace.length; i++) maxJump = Math.max(maxJump, trace[i] - trace[i - 1]);
+check('steering eases in', at(0.1) < 0.35 && at(0.3) > 0.4 && at(0.8) > 0.95,
+  `pos @0.1s=${at(0.1).toFixed(2)} @0.3s=${at(0.3).toFixed(2)} @0.8s=${at(0.8).toFixed(2)}`);
+check('no steering jumps', maxJump < 0.06, `max change per step ${maxJump.toFixed(3)}`);
+const yawTrace: number[] = [];
+run(w, { ...idle, throttle: 0.4 }, 1.2, undefined, () => yawTrace.push(w.car.body.angvel().y));
+check('self-centres after release', Math.abs(w.car.steerInput) < 0.02 && Math.abs(yawTrace[yawTrace.length - 1]) < 0.15,
+  `pos=${w.car.steerInput.toFixed(3)} yaw=${yawTrace[yawTrace.length - 1].toFixed(3)} rad/s`);
+
 // ---------------- cornering scrub: steering bleeds speed
 w = flatWorld();
 run(w, idle, 1);
