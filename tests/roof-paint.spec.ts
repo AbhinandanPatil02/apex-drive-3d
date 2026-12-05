@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 
-type S = { roof: number; audio: boolean; audioLevel: number; rpm: number };
+type S = { roof: number; audio: boolean; audioLevel: number; rpm: number; speedKmh: number; decel: number; brakeFx: number; gear: number };
 // screenshots go to SHOT_DIR when set (another session's test run wipes test-results/)
 const shot = (n: string) => `${process.env.SHOT_DIR ?? 'test-results'}/${n}`;
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
@@ -52,5 +52,26 @@ test('Convertible roof opens/closes with B, paint renders, audio runs while driv
   await page.keyboard.up('KeyW');
   await page.waitForTimeout(600);
   await page.screenshot({ path: shot('roof-04-driving.png') });
+
+  // hard braking from speed: deceleration registers, brake scrub sounds, camera lurches, car stops
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1500);
+  await page.keyboard.up('KeyW');
+  const before = await state(page);
+  await page.keyboard.down('KeyS');
+  let decel = 0;
+  let scrub = 0;
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(150);
+    const b = await state(page);
+    decel = Math.max(decel, b.decel);
+    scrub = Math.max(scrub, b.brakeFx);
+    if (i === 1) await page.screenshot({ path: shot('roof-05-braking.png') });
+  }
+  console.log('brake from', before.speedKmh.toFixed(0), 'km/h: decel', decel.toFixed(1), 'scrub', scrub.toFixed(3));
+  expect(decel).toBeGreaterThan(5);
+  expect(scrub).toBeGreaterThan(0.05);
+  await page.waitForFunction(() => (window as unknown as { __apex: { state: () => S } }).__apex.state().gear < 0 || (window as unknown as { __apex: { state: () => S } }).__apex.state().speedKmh < 3, null, { timeout: 10_000 });
+  await page.keyboard.up('KeyS');
   expect(problems, problems.join('\n')).toEqual([]);
 });

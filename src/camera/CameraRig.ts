@@ -42,6 +42,10 @@ export class CameraRig {
   /** nitro 0..1: widens FOV for a sense of speed */
   boost = 0;
   private boostFov = 0;
+  /** braking 0..1 (deceleration): the view lurches forward and dips like a body under hard braking */
+  brake = 0;
+  private lurch = 0; // damped spring following `brake`, so it rebounds when the brake is released
+  private lurchVel = 0;
 
   private orbitYaw = 0;
   private orbitPitch = 0;
@@ -109,6 +113,10 @@ export class CameraRig {
 
   update(dt: number, car: CarView) {
     this.boostFov += (this.boost * 9 - this.boostFov) * (1 - Math.exp(-dt * (this.boost > this.boostFov / 9 ? 5 : 2)));
+    // brake lurch: under-damped spring (stiffness 70, damping 10) -> quick dive, small rebound on release
+    const h = Math.min(dt, 1 / 30);
+    this.lurchVel += ((this.brake - this.lurch) * 70 - this.lurchVel * 10) * h;
+    this.lurch += this.lurchVel * h;
     this.time += dt;
     // orbit springs back after release
     if (!this.dragging) {
@@ -137,11 +145,11 @@ export class CameraRig {
     if (this.mode === 'chaseFar' || this.mode === 'chaseClose') {
       const c = CHASE[this.mode];
       const speedPull = Math.min(Math.abs(car.speed) * 0.02, 1.2);
-      const dist = (c.dist + speedPull) * this.settings.distance;
-      const height = c.height * this.settings.height;
+      const dist = (c.dist + speedPull - this.lurch * 0.75) * this.settings.distance;
+      const height = (c.height - this.lurch * 0.12) * this.settings.height;
       const yaw = this.heading + this.orbitYaw + Math.PI; // behind the car
       const pitch = Math.atan2(height, dist) + this.orbitPitch;
-      const pivot = car.pos.clone().addScaledVector(UP, c.look);
+      const pivot = car.pos.clone().addScaledVector(UP, c.look - this.lurch * 0.1);
       const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       const want = Math.hypot(dist, height);
       const hit = this.raycast(pivot, dir, want + 0.3);
@@ -161,12 +169,14 @@ export class CameraRig {
       targetPos = this.pos.clone();
       const m = new THREE.Matrix4().lookAt(targetPos, this.look, UP);
       targetQuat = new THREE.Quaternion().setFromRotationMatrix(m);
-      fov = c.fov + Math.min(Math.abs(car.speed) * 0.1, 10) + this.boostFov;
+      fov = c.fov + Math.min(Math.abs(car.speed) * 0.1, 10) + this.boostFov - this.lurch * 4;
     } else {
       const local = this.mode === 'hood' ? car.hood : car.cockpit;
-      targetPos = new THREE.Vector3(...local).applyQuaternion(car.quat).add(car.pos);
+      // head nods forward under braking
+      const headLocal = new THREE.Vector3(local[0], local[1] - this.lurch * 0.025, local[2] + this.lurch * 0.05);
+      targetPos = headLocal.applyQuaternion(car.quat).add(car.pos);
       // look forward along the car, with head-look from orbit
-      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(-this.orbitPitch * 0.6, this.orbitYaw, 0, 'YXZ'));
+      const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(-this.orbitPitch * 0.6 - this.lurch * 0.06, this.orbitYaw, 0, 'YXZ'));
       const facing = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI); // camera looks down -Z
       targetQuat = car.quat.clone().multiply(look).multiply(facing);
       fov = (this.mode === 'cockpit' ? 70 : 66) + this.boostFov * 0.7;

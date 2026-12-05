@@ -8,6 +8,8 @@ import { ENGINE_WORKLET } from './engineWorklet.ts';
  *  - lift-off crackle: pops/bangs when the throttle snaps shut at high RPM
  *  - nitro: rushing hiss while boosting; roof motor whirr
  *  - tyres: band-passed noise squeal tied to slip
+ *  - brakes: tyre scrub tied to deceleration, pad hiss, ABS chatter on hard stops, low-speed pad squeal,
+ *    and a suspension settle thump when the car stops
  *  - wind: low rumble rising with speed²
  *  - crash thud tied to impact strength, gear-shift blip, indicator tick
  * Browsers only allow audio after a user gesture, so the context starts on the first key/pointer press.
@@ -24,6 +26,8 @@ export interface AudioFrame {
   gear: number;
   braking: boolean;
   roofMoving: boolean;
+  brakeInput: number; // 0..1 pedal
+  decel: number; // m/s^2, smoothed, only while braking
 }
 
 export class CarAudio {
@@ -31,7 +35,12 @@ export class CarAudio {
   private master!: GainNode;
   private noise!: AudioBuffer;
   private engine: { node: AudioWorkletNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
-  private loops: Record<'nitro' | 'tyre' | 'wind', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
+  private loops: Record<'nitro' | 'tyre' | 'wind' | 'scrub' | 'pad', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
+  private squeal?: { osc: OscillatorNode; gain: GainNode };
+  private brakeFrom = 0; // speed when the current stop began
+  private absT = 0;
+  /** current brake-scrub level, for tests */
+  brakeLevel = 0;
   private motor?: { gain: GainNode; osc: OscillatorNode };
   private analyser?: AnalyserNode;
   private prev = { throttle: 0, crash: 0, gear: 1, boosting: false, roofMoving: false };
@@ -81,7 +90,24 @@ export class CarAudio {
       nitro: this.noiseLoop('bandpass', 2400, 0.7),
       tyre: this.noiseLoop('bandpass', 1050, 7),
       wind: this.noiseLoop('lowpass', 420, 0.5),
+      scrub: this.noiseLoop('bandpass', 650, 1.8),
+      pad: this.noiseLoop('highpass', 2600, 0.7),
     };
+    // pad squeal just before stopping: thin high tone with vibrato
+    const sq = ctx.createOscillator();
+    sq.type = 'triangle';
+    sq.frequency.value = 2900;
+    const vib = ctx.createOscillator();
+    vib.frequency.value = 7;
+    const vibAmt = ctx.createGain();
+    vibAmt.gain.value = 35;
+    vib.connect(vibAmt).connect(sq.frequency);
+    const sqGain = ctx.createGain();
+    sqGain.gain.value = 0;
+    sq.connect(sqGain).connect(this.master);
+    sq.start();
+    vib.start();
+    this.squeal = { osc: sq, gain: sqGain };
     // electric roof motor: low buzzy whirr
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -249,6 +275,32 @@ export class CarAudio {
       this.burst({ freq: 140, q: 0.7, type: 'lowpass', level: 0.6 + s * 0.9, decay: 0.3 + s * 0.4, tone: 70 });
       this.burst({ freq: 2200, q: 0.8, level: 0.15 + s * 0.35, decay: 0.2 + s * 0.3 }); // metal scrape/crunch
     }
+
+    // brakes
+    const braking = f.braking && f.brakeInput > 0.05;
+    const dec = Math.min(1.3, f.decel / 10);
+    let scrub = braking ? Math.min(0.5, dec ** 1.4 * 0.5) * Math.min(1, speedAbs / 4) : 0;
+    // ABS: hard pedal at speed -> the scrub chatters at ~15 Hz with a low judder
+    if (braking && f.brakeInput > 0.9 && f.decel > 8 && speedAbs > 6) {
+      this.absT += dt;
+      if ((this.absT * 15) % 1 < 0.45) scrub *= 0.3;
+    } else this.absT = 0;
+    this.brakeLevel = scrub;
+    this.loops.scrub.gain.gain.setTargetAtTime(scrub, t, 0.012);
+    this.loops.scrub.filter.frequency.setTargetAtTime(520 + Math.min(speedAbs, 40) * 9, t, 0.05);
+    this.loops.pad.gain.gain.setTargetAtTime(braking ? f.brakeInput * Math.min(1, speedAbs / 12) * 0.07 : 0, t, 0.05);
+    const padSqueal = braking && speedAbs > 0.3 && speedAbs < 3.5 ? 0.03 * (1 - speedAbs / 3.5) + 0.008 : 0;
+    this.squeal!.gain.gain.setTargetAtTime(padSqueal, t, 0.08);
+    this.squeal!.osc.frequency.setTargetAtTime(2750 + speedAbs * 60, t, 0.1);
+    // stop: suspension settles with a soft thump + creak once the car halts from a real stop
+    if (braking && speedAbs > 0.5) this.brakeFrom = Math.max(this.brakeFrom, speedAbs);
+    if (speedAbs < 0.25 && this.brakeFrom > 4) {
+      const s = Math.min(1, this.brakeFrom / 25);
+      this.burst({ freq: 120, q: 0.7, type: 'lowpass', level: 0.35 + s * 0.4, decay: 0.3, tone: 55 });
+      this.burst({ freq: 420, q: 6, level: 0.12 + s * 0.1, decay: 0.28, delay: 0.06 });
+      this.brakeFrom = 0;
+    }
+    if (!braking && speedAbs > 0.5) this.brakeFrom = 0;
 
     // roof motor + latch click when it stops
     if (this.motor) {

@@ -35,6 +35,8 @@ export class Game {
   private indicator: 'off' | 'left' | 'right' | 'hazard' = 'off';
   private blinkT = 0;
   private blinkOn = false;
+  private prevSpeed = 0;
+  private decel = 0; // smoothed braking deceleration, m/s^2
   readonly audio = new CarAudio();
   private shake = 0;
 
@@ -206,12 +208,16 @@ export class Game {
     this.shake = Math.max(this.shake * Math.exp(-dt * 6), roughShake, p.crash);
     this.rig.shake = Math.max(this.shake, p.boosting ? 0.08 : 0);
     this.rig.boost = p.boosting ? 1 : 0;
+    const rawDecel = dt > 0 ? (Math.abs(this.prevSpeed) - Math.abs(p.speed)) / dt : 0;
+    this.prevSpeed = p.speed;
+    this.decel += ((p.braking ? Math.max(0, rawDecel) : 0) - this.decel) * (1 - Math.exp(-dt * 12));
+    this.rig.brake = Math.min(1, this.decel / 10) * Math.min(1, Math.abs(p.speed) / 3);
     this.car.model.setBoost(p.boosting, dt);
     this.car.model.updateRoof(dt);
     this.audio.update(dt, {
       rpm: p.rpm, idleRpm: this.carCfg.engine.idleRpm, redlineRpm: this.carCfg.engine.redlineRpm,
       throttle: p.throttleOut, speed: p.speed, slip: p.slip, boosting: p.boosting, crash: p.crash, gear: p.gear, braking: p.braking,
-      roofMoving: this.car.model.roofMoving,
+      roofMoving: this.car.model.roofMoving, brakeInput: this.input.brake, decel: this.decel,
     });
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
@@ -243,6 +249,8 @@ export class Game {
           roof: this.car.model.roofOpen,
           audio: this.audio.running,
           audioLevel: this.audio.level(),
+          decel: this.decel,
+          brakeFx: this.audio.brakeLevel,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
