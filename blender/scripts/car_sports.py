@@ -56,9 +56,12 @@ SPEC = dict(
     lights=dict(
         head=(0.40, 0.78, 0.428, 0.422, 0.447, 0.490, 0.04),      # crisp wedge: straight edges, sharp thin inner end, taller outer end
         ind_f=(0.60, 0.80, 0.352, 0.368, 0.364, 0.38, 0.1),
-        tail=(0.28, 0.66, 0.640, 0.618, 0.666, 0.648, 0.06),      # slim tail blades on the ducktail ...
-        brake=(-0.28, 0.28, 0.650, 0.650, 0.662, 0.662, 0.02),    # ... joined by a full-width light bar
-        ind_r=(0.46, 0.66, 0.600, 0.590, 0.614, 0.604, 0.1),
+        # tail lamps follow the rear's contour: rise with the haunches, run along them, curve down at the corner
+        tail=[(0.24, 0.42, 0.705, 0.745, 0.728, 0.790, 0.0),
+              (0.42, 0.62, 0.745, 0.755, 0.790, 0.800, 0.0),
+              (0.62, 0.74, 0.755, 0.728, 0.800, 0.768, 0.0)],
+        brake=(-0.24, 0.24, 0.705, 0.705, 0.728, 0.728, 0.0),   # centre bar joining the two lamps
+        ind_r=(0.48, 0.72, 0.716, 0.700, 0.732, 0.716, 0.06),
         reverse=(0.34, 0.48, 0.44, 0.44, 0.465, 0.465, 0.2),
     ),
     # big central intake + two corner vents

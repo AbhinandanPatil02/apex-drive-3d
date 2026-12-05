@@ -1,6 +1,6 @@
 {
   "lod1": {
-    "triangles": 11630,
+    "triangles": 12014,
     "objects": {
       "Body": 4262,
       "Glass": 112,
@@ -11,8 +11,8 @@
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
       "Light_Ind_FR": 96,
-      "Light_Tail_L": 96,
-      "Light_Tail_R": 96,
+      "Light_Tail_L": 288,
+      "Light_Tail_R": 288,
       "Light_Brake": 96,
       "Light_Ind_RL": 96,
       "Light_Ind_RR": 96,
@@ -31,7 +31,7 @@
     }
   },
   "lod0": {
-    "triangles": 43428,
+    "triangles": 43812,
     "objects": {
       "Body": 23108,
       "Glass": 360,
@@ -42,8 +42,8 @@
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
       "Light_Ind_FR": 96,
-      "Light_Tail_L": 96,
-      "Light_Tail_R": 96,
+      "Light_Tail_L": 288,
+      "Light_Tail_R": 288,
       "Light_Brake": 96,
       "Light_Ind_RL": 96,
       "Light_Ind_RR": 96,
@@ -75,5 +75,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
   ],
-  "seconds": 7.4
+  "seconds": 6.1
 }

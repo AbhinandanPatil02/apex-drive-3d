@@ -799,20 +799,22 @@ def build_lights_and_trim(spec, M, body, col, hood=None):
         target = obj_from_bm("ProjTarget", bm, [], col)
     body = target
 
-    def mirror(p):
-        x0, x1, *rest = p
-        return (-x0, -x1, *rest)
+    def segs(v):  # a light may be one patch tuple or a list of joined segments (to follow body contours)
+        return list(v) if isinstance(v, list) else [v]
 
-    out.append(patch("Light_Head_L", spec, body, [lt["head"]], M["head"], col, -1))
-    out.append(patch("Light_Head_R", spec, body, [mirror(lt["head"])], M["head"], col, -1))
-    out.append(patch("Light_Ind_FL", spec, body, [lt["ind_f"]], M["ind"], col, -1))
-    out.append(patch("Light_Ind_FR", spec, body, [mirror(lt["ind_f"])], M["ind"], col, -1))
-    out.append(patch("Light_Tail_L", spec, body, [lt["tail"]], M["tail"], col, 1))
-    out.append(patch("Light_Tail_R", spec, body, [mirror(lt["tail"])], M["tail"], col, 1))
-    out.append(patch("Light_Brake", spec, body, [lt["brake"]], M["brake"], col, 1))
-    out.append(patch("Light_Ind_RL", spec, body, [lt["ind_r"]], M["ind"], col, 1))
-    out.append(patch("Light_Ind_RR", spec, body, [mirror(lt["ind_r"])], M["ind"], col, 1))
-    out.append(patch("Light_Reverse", spec, body, [lt["reverse"], mirror(lt["reverse"])], M["reverse"], col, 1))
+    def mirror(v):
+        return [(-p[0], -p[1], *p[2:]) for p in segs(v)]
+
+    out.append(patch("Light_Head_L", spec, body, segs(lt["head"]), M["head"], col, -1))
+    out.append(patch("Light_Head_R", spec, body, mirror(lt["head"]), M["head"], col, -1))
+    out.append(patch("Light_Ind_FL", spec, body, segs(lt["ind_f"]), M["ind"], col, -1))
+    out.append(patch("Light_Ind_FR", spec, body, mirror(lt["ind_f"]), M["ind"], col, -1))
+    out.append(patch("Light_Tail_L", spec, body, segs(lt["tail"]), M["tail"], col, 1))
+    out.append(patch("Light_Tail_R", spec, body, mirror(lt["tail"]), M["tail"], col, 1))
+    out.append(patch("Light_Brake", spec, body, segs(lt["brake"]), M["brake"], col, 1))
+    out.append(patch("Light_Ind_RL", spec, body, segs(lt["ind_r"]), M["ind"], col, 1))
+    out.append(patch("Light_Ind_RR", spec, body, mirror(lt["ind_r"]), M["ind"], col, 1))
+    out.append(patch("Light_Reverse", spec, body, segs(lt["reverse"]) + mirror(lt["reverse"]), M["reverse"], col, 1))
     grille = patch("Grille", spec, body, spec["grille"], M["grille"], col, -1)
     diff = patch("Diffuser", spec, body, spec["diffuser"], M["grille"], col, 1)
     out += [grille, diff]
