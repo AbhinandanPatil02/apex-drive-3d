@@ -17,7 +17,8 @@
     "dev:mp": "node tools/dev-mp.ts",
     "test:server": "node tests/mp-server-sanity.ts",
     "budget": "node tools/asset-budget.ts",
-    "textures": "node tools/ktx2-textures.ts"
+    "textures": "node tools/ktx2-textures.ts",
+    "test:prod": "playwright test -c playwright.prod.config.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -8,3 +8,5 @@ playwright-report/
 .env.*
 .dev.vars
 test-shots
+dist-prod/
+test-results-prod/

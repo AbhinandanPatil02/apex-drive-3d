@@ -9,11 +9,16 @@ interface Env {
   ALLOWED_ORIGINS?: string;
 }
 
+/** Browser requests from other sites are refused when ALLOWED_ORIGINS is set (non-browser clients send no Origin). */
+function originAllowed(req: Request, env: Env) {
+  const origin = req.headers.get('Origin');
+  const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  return !allowed.length || !origin || allowed.includes(origin);
+}
+
 function cors(req: Request, env: Env): Record<string, string> {
   const origin = req.headers.get('Origin') ?? '';
-  const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const ok = !allowed.length || allowed.includes(origin);
-  return ok && origin
+  return originAllowed(req, env) && origin
     ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', Vary: 'Origin' }
     : {};
 }
@@ -33,6 +38,7 @@ export default {
     const url = new URL(req.url);
     const h = cors(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+    if (!originAllowed(req, env)) return new Response('origin not allowed', { status: 403 });
     const parts = url.pathname.split('/').filter(Boolean); // ["api", "rooms", code?, "ws"?]
     if (parts[0] !== 'api' || parts[1] !== 'rooms') {
       if (url.pathname === '/' || url.pathname === '/health') return new Response('apex-drive-3d server ok', { headers: h });

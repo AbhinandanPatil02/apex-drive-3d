@@ -288,6 +288,16 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
   Budgets with post FX: Medium 175 draws, High 181 draws, 60 fps; m8-budget also checks the frame is not black
   and the console is clean.
 
+## Pre-deploy check ✅
+- `npm run test:prod`: builds the production bundle with `VITE_SERVER_URL` pointing at a separate Worker
+  (`wrangler dev` on :8788 with `ALLOWED_ORIGINS` = the site), serves `dist-prod/` with `vite preview`, and two
+  browsers go main menu → Multiplayer → create room → invite link → join → ready → start → both in the race,
+  seeing each other (race board + minimap dots). Same shape as Pages site + Worker; no dev proxy or test hooks.
+- The Worker now refuses browser requests (HTTP and WebSocket) from origins outside `ALLOWED_ORIGINS` (403);
+  before, the setting only controlled CORS headers.
+- Note: the main JS chunk is 5.3 MB minified (Rapier's WASM is inlined by `rapier3d-compat`); it compresses well
+  over HTTP and is inside the 40 MB first-download budget, but it is the first thing to split if load time matters.
+
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
 - Blender MCP not used (per brief); all assets are reproducible scripts.
