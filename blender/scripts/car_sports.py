@@ -74,7 +74,7 @@ SPEC = dict(
     # rear: big dark vent openings under each lamp + a wide black diffuser band across the bottom
     diffuser=[(0.30, 0.74, 0.58, 0.56, 0.69, 0.665, 0.06), (-0.30, -0.74, 0.58, 0.56, 0.69, 0.665, 0.06),
               (-0.66, 0.66, 0.385, 0.385, 0.53, 0.53, 0.04)],
-    diffuser_fins=(7, 0.54, 0.30, 0.47, 0.42),       # vertical strakes under the tail
+    diffuser_fins=(7, 0.54, 0.36, 0.47, 0.30),       # vertical strakes under the tail
     splitter=(1.50, 0.30, 0.15),                     # width, depth, height
     skirts=(0.885, 0.20, -0.92, 0.93, 0.13, 0.075),  # x, z, y range between the wheels, height, thickness: bold lower border
     wing=(1.80, 0.31, 2.00, 1.07, 0.89),             # span, chord, y, z, strut base z
