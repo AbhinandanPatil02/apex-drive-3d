@@ -1,12 +1,12 @@
 {
   "lod1": {
-    "triangles": 11118,
+    "triangles": 11694,
     "objects": {
       "Body": 4890,
       "Glass": 348,
       "ArchLips": 480,
-      "Light_Head_L": 96,
-      "Light_Head_R": 96,
+      "Light_Head_L": 384,
+      "Light_Head_R": 384,
       "Light_Ind_FL": 96,
       "Light_Ind_FR": 96,
       "Light_Tail_L": 96,
@@ -29,13 +29,13 @@
     }
   },
   "lod0": {
-    "triangles": 43480,
+    "triangles": 44056,
     "objects": {
       "Body": 26488,
       "Glass": 1272,
       "ArchLips": 960,
-      "Light_Head_L": 96,
-      "Light_Head_R": 96,
+      "Light_Head_L": 384,
+      "Light_Head_R": 384,
       "Light_Ind_FL": 96,
       "Light_Ind_FR": 96,
       "Light_Tail_L": 96,
@@ -71,5 +71,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_side.png"
   ],
-  "seconds": 5.9
+  "seconds": 9.1
 }
