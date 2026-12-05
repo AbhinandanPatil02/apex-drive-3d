@@ -11,6 +11,29 @@ const LOD_DIST = 120;
 
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 
+const cutouts = new Map<string, THREE.MeshStandardMaterial>();
+/** Alpha-tested (not blended) material for leaf cards: depth-correct, sorts for free, casts cut-out shadows. */
+function cutout(src: THREE.MeshStandardMaterial) {
+  let m = cutouts.get(src.uuid);
+  if (!m) {
+    m = src.clone();
+    m.transparent = false;
+    m.opacity = 1;
+    m.alphaTest = 0.5;
+    m.alphaToCoverage = true;
+    m.depthWrite = true;
+    m.side = THREE.DoubleSide;
+    m.roughness = 0.9;
+    m.metalness = 0;
+    if (m.map) {
+      m.map.colorSpace = THREE.SRGBColorSpace;
+      m.map.anisotropy = 4;
+    }
+    cutouts.set(src.uuid, m);
+  }
+  return m;
+}
+
 /** Renders scenery placements from the Blender kits (props / buildings / vegetation GLBs). */
 export class SceneryView {
   readonly group = new THREE.Group();
@@ -52,6 +75,12 @@ export class SceneryView {
           const m = p.material as THREE.MeshStandardMaterial;
           if (m.emissive && m.emissive.getHex() !== 0) {
             list.push(p);
+            continue;
+          }
+          if (m.map) {
+            // textured cut-out cards (foliage): keep UVs + texture; merging into the flat vertex-colour
+            // material would drop both and draw every leaf card as a plain white square
+            list.push({ geometry: p.geometry, material: cutout(m) });
             continue;
           }
           const g = p.geometry.index ? p.geometry.toNonIndexed() : p.geometry;
