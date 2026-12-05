@@ -695,7 +695,7 @@ def build_vents(spec, M, body, col):
             tag = f"Vent{n}{'L' if sx > 0 else 'R'}"
             opening = patch(tag, spec, body, [rect], M["vent"], col, sign, axis=axis, offset=0.002)
             out.append(opening)
-            lip = _vent_lip(tag + "_Lip", opening, M["lip"], col, lip_h, lip_w)
+            lip = _vent_lip(tag + "_Lip", opening, M["paint"], col, lip_h, lip_w)  # body-coloured edge, like a pressed panel
             if lip:
                 out.append(lip)
             if fins:

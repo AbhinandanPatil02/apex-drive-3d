@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const draco = new DRACOLoader().setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
 const loader = new GLTFLoader().setDRACOLoader(draco);
@@ -114,6 +115,58 @@ export class CarModel {
     this.sideGlass = byName.get('SideGlass');
     if (this.sideGlass) this.sideGlassY = this.sideGlass.position.y;
     if (this.steeringWheel) this.steeringBase.copy(this.steeringWheel.quaternion);
+    this.mergeStatic(scene);
+  }
+
+  /**
+   * Draw-call budget: the GLB has ~75 meshes. Everything that never moves on its own is merged into one mesh
+   * per material; animated parts (wheels + calipers, steering wheel, roof, side glass), light lenses (their
+   * materials are driven) and flames stay separate. Only the body paint and the tyres cast shadows.
+   */
+  private mergeStatic(scene: THREE.Object3D) {
+    const keep = (o: THREE.Object3D) => /^(Pivot_|Wheel_|Caliper_|SteeringWheel|Roof|SideGlass|Light_)/.test(o.name);
+    scene.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+    const groups = new Map<string, { mat: THREE.Material; meshes: THREE.Mesh[] }>();
+    const walk = (o: THREE.Object3D) => {
+      if (keep(o) || this.flames.includes(o as THREE.Mesh)) return;
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && !Array.isArray(mesh.material)) {
+        const mat = mesh.material as THREE.Material;
+        const g = groups.get(mat.name) ?? { mat, meshes: [] };
+        g.meshes.push(mesh);
+        groups.set(mat.name, g);
+      }
+      o.children.forEach(walk);
+    };
+    scene.children.forEach(walk);
+    for (const [name, { mat, meshes }] of groups) {
+      if (meshes.length < 2) {
+        meshes[0].castShadow = name === 'MAT_Paint';
+        continue;
+      }
+      const hasUv = meshes.every((m) => m.geometry.attributes.uv);
+      const geos = meshes.map((m) => {
+        let g = m.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && !(k === 'uv' && hasUv)) g.deleteAttribute(k);
+        if (!g.index) g = g.toNonIndexed();
+        return g;
+      });
+      const anyIndexed = geos.some((g) => g.index);
+      const merged = mergeGeometries(anyIndexed ? geos.map((g) => (g.index ? g.toNonIndexed() : g)) : geos, false);
+      if (!merged) continue;
+      const out = new THREE.Mesh(merged, mat);
+      out.name = `Merged_${name}`;
+      out.castShadow = name === 'MAT_Paint';
+      out.receiveShadow = true;
+      scene.add(out);
+      for (const m of meshes) m.removeFromParent();
+    }
+    // wheels: only the tyre casts a shadow
+    for (const w of this.wheels) w.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) m.castShadow = !Array.isArray(m.material) && m.material.name === 'MAT_Tyre';
+    });
   }
 
   private prepareMaterial(m: THREE.MeshStandardMaterial, objName: string, paint?: THREE.ColorRepresentation) {
