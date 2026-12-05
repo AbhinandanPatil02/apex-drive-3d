@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Apex Drive 3D — car select (dev)</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10}</style>
+  </head>
+  <body>
+    <script type="module">
+      import { CarSelect } from '/src/ui/CarSelect.ts';
+      window.__pick = null;
+      CarSelect.open(document.body, { time: 'day' }, { back: true }).then((p) => {
+        window.__pick = p;
+        document.body.dataset.done = '1';
+      });
+    </script>
+  </body>
+</html>

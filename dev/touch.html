@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Apex Drive 3D — touch controls (dev)</title>
+    <style>html,body{margin:0;height:100%;overflow:hidden;background:#20262f;touch-action:none}</style>
+  </head>
+  <body>
+    <script type="module">
+      import { TouchControls } from '/src/controls/Touch.ts';
+      const t = new TouchControls(document.body);
+      t.show(true);
+      const acts = ['accelerate', 'brake', 'left', 'right', 'handbrake', 'boost'];
+      window.__touch = {
+        down: () => acts.filter((a) => t.isDown(a)),
+        presses: () => t.takePresses(),
+        setLights: (s) => t.setLights(s),
+      };
+    </script>
+  </body>
+</html>
