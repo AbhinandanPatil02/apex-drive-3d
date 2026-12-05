@@ -17,6 +17,8 @@ import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.t
 import { circuitGates } from '../racing/trackCheckpoints.ts';
 import type { NetClient } from '../net/NetClient.ts';
 import { RemoteCars } from '../net/RemoteCars.ts';
+import { RaceBoard } from '../ui/RaceBoard.ts';
+import { Results, type ResultsHandle } from '../ui/Results.ts';
 import {
   STATE_HZ, LIGHT_HEAD, LIGHT_HIGH, LIGHT_BRAKE, LIGHT_REVERSE, LIGHT_IND_L, LIGHT_IND_R, LIGHT_BOOST, type CarState, type RoomInfo,
 } from '../../shared/protocol.ts';
@@ -46,6 +48,10 @@ export class Game {
   private spawnPos = new THREE.Vector3();
   private spawnYaw = 0;
   private countdownEl = document.createElement('div');
+  private board?: RaceBoard;
+  private results?: ResultsHandle;
+  private phase = '';
+  private serverLap = 0;
   private lastCount = '';
   private crashFlash = document.createElement('div');
   private toast = document.createElement('div');
@@ -155,7 +161,12 @@ export class Game {
   private attachNet(net: NetClient) {
     this.remote = new RemoteCars(RAPIER, this.world, net.you);
     this.scene.add(this.remote.group);
-    const onRoom = (room: RoomInfo) => this.remote?.sync(room.players);
+    this.board = new RaceBoard(this.hud.root);
+    Object.assign(this.board.el.style, { position: 'absolute', left: '18px', top: '142px' });
+    const onRoom = (room: RoomInfo) => {
+      this.remote?.sync(room.players);
+      this.onRoomRace(room);
+    };
     if (net.room) onRoom(net.room);
     net.on('room', onRoom);
     net.on('state', (id, st) => this.remote?.push(id, st));
@@ -169,6 +180,49 @@ export class Game {
         this.toastTimer = 6;
       }
     });
+  }
+
+  /** race flow online: live board, lap toasts, results, race again, back to the lobby */
+  private onRoomRace(room: RoomInfo) {
+    const net = this.net!;
+    const prev = this.phase;
+    this.phase = room.phase;
+    this.board?.update(room, net.you);
+    const me = room.players.find((q) => q.id === net.you);
+    if (room.phase === 'lobby' && prev && prev !== 'lobby') {
+      // host sent everyone back to the lobby: rejoin it (the session token keeps this player's slot)
+      location.assign(`${location.pathname}?room=${room.code}&rejoin=1`);
+      return;
+    }
+    if (room.phase === 'countdown' && (prev === 'results' || prev === 'racing')) {
+      // race again: back to (possibly new) grid box, timers cleared
+      this.results?.close();
+      this.results = undefined;
+      const slots = this.track.layout.gridSlots();
+      const slot = slots[(me?.slot ?? 0) % slots.length];
+      this.spawnPos.copy(slot.pos);
+      this.spawnYaw = slot.yaw;
+      this.serverLap = 0;
+      this.restart();
+      net.loaded();
+    }
+    const r = me?.race;
+    if (r && room.phase === 'racing' && r.lap !== this.serverLap) {
+      this.serverLap = r.lap;
+      if (!r.finished && r.lap === room.laps - 1) this.showToast('Final lap');
+    }
+    if ((r?.finished || room.phase === 'results') && !this.results) {
+      if (r?.finished) this.showToast(`Finished ${r.position}${['st', 'nd', 'rd'][r.position - 1] ?? 'th'}`);
+      this.results = Results.open(document.body, {
+        room, you: net.you, isHost: net.isHost,
+        onRestart: () => net.restart(),
+        onLobby: () => net.toLobby(),
+        onLeave: () => {
+          net.leave();
+          location.assign(location.pathname);
+        },
+      });
+    } else this.results?.update(room, net.isHost);
   }
 
   private packState(): CarState {
@@ -254,6 +308,7 @@ export class Game {
     this.lapPrev.copy(this.spawnPos);
     if (this.net) this.attachNet(this.net);
     this.setTimeOfDay(this.opts.time ?? (new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day'));
+    if (this.lighting.preset === 'night') this.lights.head = 1; // at night the car starts with dipped beams on
     this.hud.setMap({
       roads: layout.roads.map((r, i) => ({ pts: r.samples.filter((_, k) => k % 4 === 0), closed: r.closed, main: i === 0 })),
       start: this.laps.gates[0],
@@ -401,6 +456,7 @@ export class Game {
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
       Object.assign(this.input, { throttle: 0, brake: 0.6, steer: 0, handbrake: false, boost: false });
     } else this.readInput(dt);
+    if (this.net?.me?.race?.finished || this.results) Object.assign(this.input, { throttle: 0, brake: 0.5, steer: 0, handbrake: false, boost: false });
     if (this.countdown()) Object.assign(this.input, { throttle: 0, brake: 1, steer: this.input.steer, handbrake: true, boost: false });
     this.acc += dt;
     const p = this.car.physics;
@@ -459,18 +515,38 @@ export class Game {
     }
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
-    const L = this.laps;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.renderQuat);
     this.hud.update(dt, {
       speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, redline: this.carCfg.engine.redlineRpm,
       boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels >= 2,
       lights: this.lights, indicator: this.indicator,
-      lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: L.bestLapMs, lastMs: L.lastLapMs },
-      position: null, // single player free drive; races fill this in M7
+      ...this.hudRace(now),
       map: { x: cp.x, z: cp.z, heading: Math.atan2(fwd.x, fwd.z), others: this.remote?.mapDots() },
       stats: { calls: info.calls, triangles: info.triangles },
     });
   };
+
+  /** lap box: local timer offline; server-validated laps, best/last and position in an online race */
+  private hudRace(now: number) {
+    const L = this.laps;
+    const room = this.net?.room;
+    const me = this.net?.me;
+    const r = me?.race;
+    if (!room || !r) {
+      return {
+        lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: L.bestLapMs, lastMs: L.lastLapMs },
+        position: null,
+      };
+    }
+    const racers = room.players.filter((q) => q.race).length;
+    return {
+      lap: {
+        started: L.started || r.lap > 0, lap: Math.min(r.lap, room.laps - 1), total: room.laps,
+        currentMs: r.finished ? 0 : L.current(now), bestMs: r.bestLapMs ?? 0, lastMs: r.lastLapMs ?? 0,
+      },
+      position: { pos: r.position, of: racers },
+    };
+  }
 
   /** Read-only state for automated tests (Playwright). */
   private exposeDebugHandle() {

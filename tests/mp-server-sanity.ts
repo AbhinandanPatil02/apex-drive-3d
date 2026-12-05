@@ -168,5 +168,79 @@ check('flood is rate limited', pongs < 150, `${pongs} of 300 answered`);
 
 b2.ws.close(1000);
 await sleep(200);
+// ---------------------------------------------------------------- a full 1-lap race, validated by the server
+{
+  const { readFileSync } = await import('node:fs');
+  const gates = JSON.parse(readFileSync(new URL('../shared/circuitGates.json', import.meta.url), 'utf8')) as { x: number; z: number; dx: number; dz: number }[];
+  const rc = await create();
+  const p1 = new C(rc), p2 = new C(rc);
+  await p1.hello('Racer1');
+  await p2.hello('Racer2');
+  p1.send({ t: 'laps', laps: 1 });
+  await p1.waitFor((m) => m.t === 'room' && m.room.laps === 1);
+  p1.send({ t: 'start' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'countdown');
+  p1.send({ t: 'loaded' });
+  p2.send({ t: 'loaded' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'racing', 8000);
+  check('race: countdown -> racing after both loaded', p1.room?.phase === 'racing');
+  // route: from the grid through every gate centre and back over the line
+  const g0 = gates[0];
+  const route = [{ x: g0.x - g0.dx * 12, z: g0.z - g0.dz * 12 }, ...gates.map((g) => ({ x: g.x, z: g.z })), { x: g0.x + g0.dx * 6, z: g0.z + g0.dz * 6 }];
+  let len = 0;
+  for (let k = 1; k < route.length; k++) len += Math.hypot(route[k].x - route[k - 1].x, route[k].z - route[k - 1].z);
+  const at = (d: number) => {
+    for (let k = 1; k < route.length; k++) {
+      const seg = Math.hypot(route[k].x - route[k - 1].x, route[k].z - route[k - 1].z);
+      if (d <= seg) return { x: route[k - 1].x + (route[k].x - route[k - 1].x) * (d / seg), z: route[k - 1].z + (route[k].z - route[k - 1].z) * (d / seg) };
+      d -= seg;
+    }
+    return route[route.length - 1];
+  };
+  const lapS = 22; // must exceed the 20 s minimum lap
+  const t0 = Date.now();
+  let midChecked = false;
+  for (;;) {
+    const el = (Date.now() - t0) / 1000;
+    const d1 = Math.min(len, (el / lapS) * len);
+    const d2 = Math.min(len, ((el - 1.2) / lapS) * len); // Racer2 trails by 1.2 s
+    const a1 = at(Math.max(0, d1)), a2 = at(Math.max(0, d2));
+    p1.send({ t: 'state', s: [Date.now(), a1.x, 0.5, a1.z, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] });
+    p2.send({ t: 'state', s: [Date.now(), a2.x, 0.5, a2.z, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] });
+    if (!midChecked && el > lapS / 2) {
+      midChecked = true;
+      const me1 = p1.room?.players.find((q) => q.id === p1.you)?.race;
+      const me2 = p2.room?.players.find((q) => q.id === p2.you)?.race;
+      check('race: live positions (leader 1st, chaser 2nd)', me1?.position === 1 && me2?.position === 2, `${me1?.position}/${me2?.position}`);
+      check('race: checkpoints counted in order', (me1?.cp ?? 0) >= 5, `next gate ${me1?.cp}`);
+    }
+    if (d2 >= len) break;
+    await sleep(66);
+  }
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'results', 5000);
+  const res = p1.room?.results ?? [];
+  check('race: both finish -> results', p1.room?.phase === 'results' && res.length === 2);
+  check('race: finish order and times', res[0]?.id === p1.you && res[1]?.id === p2.you && (res[0]?.totalMs ?? 0) > 20000 && (res[1]?.totalMs ?? 0) > (res[0]?.totalMs ?? 0),
+    res.map((r) => `${r.position}. ${r.name} ${r.totalMs}`).join(', '));
+  // host: race again -> new countdown with the same two on the grid
+  p2.send({ t: 'restart' });
+  check('race: non-host cannot restart', !!(await p2.waitFor((m) => m.t === 'error' && m.code === 'not_host')));
+  p1.send({ t: 'restart' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'countdown');
+  check('race: host restart -> countdown, progress cleared', p1.room?.phase === 'countdown' && p1.room.players.every((q) => q.race?.lap === 0 && !q.race.finished));
+  // a too-short "lap" (cutting from the line straight back over it) is not counted
+  p1.send({ t: 'loaded' });
+  p2.send({ t: 'loaded' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'racing', 8000);
+  for (const z of [g0.z - 8, g0.z - 2, g0.z + 3, g0.z + 8, g0.z + 3, g0.z - 3, g0.z - 8, g0.z - 3, g0.z + 3, g0.z + 9]) {
+    p1.send({ t: 'state', s: [Date.now(), g0.x, 0.5, z, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] });
+    await sleep(70);
+  }
+  await sleep(300);
+  check('race: shortcut over the line does not count a lap', p1.room?.players.find((q) => q.id === p1.you)?.race?.lap === 0);
+  p1.ws.close(1000);
+  p2.ws.close(1000);
+}
+
 console.log(failures ? `${failures} FAILED` : 'all multiplayer server checks passed');
 process.exit(failures ? 1 : 0);

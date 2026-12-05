@@ -57,9 +57,9 @@ if (import.meta.env.DEV) {
 }
 
 /** Multiplayer lobby; Back returns to the main menu. */
-async function lobbyFlow(code?: string): Promise<boolean> {
+async function lobbyFlow(code?: string, rejoin = false): Promise<boolean> {
   const last = lastPick();
-  const res = await Lobby.open(app, { code, carId: last.carId, paint: last.paint });
+  const res = await Lobby.open(app, { code, rejoin, carId: last.carId, paint: last.paint });
   if (!res) return false;
   startMultiplayer(res.client, res.pick.carId, res.pick.paint);
   return true;
@@ -91,7 +91,8 @@ if (params.has('mptest')) {
   // test page: the spec creates / joins a room and calls startMultiplayer
 } else if (room) {
   // shared link: straight to the lobby with the code filled in; Back leads to the main menu
-  void lobbyFlow(isValidCode(room) ? room : undefined).then((started) => {
+  // ?rejoin=1: back from a race ("Back to lobby") — reconnect straight into the room
+  void lobbyFlow(isValidCode(room) ? room : undefined, params.has('rejoin')).then((started) => {
     if (!started) void menuFlow();
   });
 } else if (params.has('car') || params.has('time') || params.has('drive')) {

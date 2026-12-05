@@ -74,5 +74,14 @@ for (let i = -2; i < n + 3; i++) {
 }
 check('lap under the minimum time rejected', fast.lap === 0 && evs.some((e) => e.type === 'missed'));
 
+// the multiplayer server validates laps with the baked copy of these gates
+{
+  const { readFileSync } = await import('node:fs');
+  const baked = JSON.parse(readFileSync(new URL('../shared/circuitGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
+  const live = circuitGates(layout);
+  const same = baked.length === live.length && baked.every((g, i) => Math.hypot(g.x - live[i].x, g.z - live[i].z) < 0.01);
+  check('shared/circuitGates.json matches the track (else: node tools/gen-gates.ts)', same);
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nall checkpoint checks passed');
 process.exit(fails ? 1 : 0);

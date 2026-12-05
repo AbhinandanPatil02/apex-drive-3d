@@ -219,6 +219,10 @@ export class NetClient {
   toLobby() {
     this.send({ t: 'toLobby' });
   }
+  /** host, from the results: race again on the same grid */
+  restart() {
+    this.send({ t: 'restart' });
+  }
   sendState(s: CarState) {
     this.send({ t: 'state', s });
   }

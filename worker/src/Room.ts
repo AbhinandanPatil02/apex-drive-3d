@@ -1,16 +1,39 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
-  PROTOCOL_VERSION, MAX_PLAYERS, COUNTDOWN_MS, LOAD_TIMEOUT_MS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
+  PROTOCOL_VERSION, MAX_PLAYERS, COUNTDOWN_MS, LOAD_TIMEOUT_MS, FINISH_WINDOW_MS, MIN_LAP_MS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
   ERROR_TEXT, cleanNickname, isCarId, isCarState, parseJson,
-  type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState,
+  type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState, type RaceResult,
 } from '../../shared/protocol.ts';
+import { LapTracker, type Gate } from '../../shared/checkpoints.ts';
+import GATES_JSON from '../../shared/circuitGates.json';
+
+const GATES = GATES_JSON as Gate[];
+
+/** server-side race state per player (the lap tracker's fields, persisted) */
+interface RaceRec {
+  inRace: boolean;
+  lap: number;
+  next: number;
+  started: boolean;
+  lapStartMs: number;
+  lastLapMs: number;
+  bestLapMs: number;
+  finishAt: number;
+  /** when the latest checkpoint was passed (earlier = ahead at equal progress) */
+  lastCpAt: number;
+  /** last position used for gate crossing */
+  px: number;
+  pz: number;
+  hasPos: boolean;
+}
 
 interface Env {
   ROOMS: DurableObjectNamespace<Room>;
 }
 
-interface PlayerRec extends PlayerInfo {
+interface PlayerRec extends Omit<PlayerInfo, 'race'> {
   token: string;
+  rr?: RaceRec;
   joinedAt: number;
   /** when the socket dropped (0 = connected) */
   lostAt: number;
@@ -26,6 +49,9 @@ interface Meta {
   emptySince: number;
   /** countdown: start anyway at this time if someone hasn't loaded */
   loadDeadline?: number;
+  /** first finisher's time; the race ends FINISH_WINDOW_MS later */
+  firstFinishAt?: number;
+  results?: RaceResult[] | null;
 }
 
 /** per-socket data that survives hibernation */
@@ -116,6 +142,10 @@ export class Room extends DurableObject<Env> {
         for (const other of this.ctx.getWebSockets()) {
           if (other !== ws && (other.deserializeAttachment() as Attachment | null)) other.send(out);
         }
+        if (this.meta.phase === 'racing' && (await this.raceStep(p, m.s[1], m.s[3]))) {
+          await this.save();
+          this.broadcastRoom();
+        }
         return;
       }
       case 'ready':
@@ -138,11 +168,17 @@ export class Room extends DurableObject<Env> {
         // grid order = join order; disconnected players are left out of the grid
         const grid = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt);
         grid.forEach((q, i) => (q.slot = i));
-        for (const q of this.players.values()) q.loaded = false;
-        this.meta.phase = 'countdown';
-        this.meta.startAt = null; // set once everyone has loaded the track
-        this.meta.loadDeadline = Date.now() + LOAD_TIMEOUT_MS;
-        this.lastState.clear();
+        this.beginCountdown(grid);
+        await this.scheduleAlarm();
+        break;
+      }
+      case 'restart': {
+        // same grid order (players who left drop out), straight into a new countdown
+        if (!p.host) return this.fail(ws, 'not_host', false);
+        if (this.meta.phase !== 'results') return;
+        const grid = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.slot - b.slot);
+        grid.forEach((q, i) => (q.slot = i));
+        this.beginCountdown(grid);
         await this.scheduleAlarm();
         break;
       }
@@ -154,9 +190,15 @@ export class Room extends DurableObject<Env> {
         break;
       case 'toLobby':
         if (!p.host) return this.fail(ws, 'not_host', false);
+        if (this.meta.phase !== 'results') return;
         this.meta.phase = 'lobby';
         this.meta.startAt = null;
-        for (const q of this.players.values()) q.ready = false;
+        this.meta.results = null;
+        this.meta.firstFinishAt = undefined;
+        for (const q of this.players.values()) {
+          q.ready = false;
+          q.rr = undefined;
+        }
         break;
       default:
         return this.fail(ws, 'bad_message', false);
@@ -235,6 +277,7 @@ export class Room extends DurableObject<Env> {
     }
     this.passHost();
     this.maybeStartCountdown();
+    this.maybeFinishRace();
     if (this.players.size === 0 || ![...this.players.values()].some((q) => q.connected)) {
       this.meta.emptySince ||= Date.now();
     }
@@ -286,6 +329,85 @@ export class Room extends DurableObject<Env> {
     if (changed) this.broadcastRoom();
   }
 
+  private beginCountdown(grid: PlayerRec[]) {
+    const now = Date.now();
+    for (const q of this.players.values()) {
+      q.loaded = false;
+      q.rr = undefined;
+    }
+    for (const q of grid) {
+      q.rr = { inRace: true, lap: 0, next: 0, started: false, lapStartMs: 0, lastLapMs: 0, bestLapMs: 0, finishAt: 0, lastCpAt: 0, px: 0, pz: 0, hasPos: false };
+    }
+    this.meta.phase = 'countdown';
+    this.meta.startAt = null; // set once everyone has loaded the track
+    this.meta.loadDeadline = now + LOAD_TIMEOUT_MS;
+    this.meta.firstFinishAt = undefined;
+    this.meta.results = null;
+    this.lastState.clear();
+  }
+
+  /**
+   * Server-side lap validation from the streamed positions: gates must be passed in order, laps faster than
+   * MIN_LAP_MS don't count, teleports (resets) never count as crossings. Returns true if standings changed.
+   */
+  private async raceStep(p: PlayerRec, x: number, z: number): Promise<boolean> {
+    const r = p.rr;
+    if (!r?.inRace || r.finishAt) return false;
+    const now = Date.now();
+    const prev = r.hasPos ? { x: r.px, z: r.pz } : null;
+    r.px = x;
+    r.pz = z;
+    r.hasPos = true;
+    if (!prev || Math.hypot(x - prev.x, z - prev.z) > 30) return false;
+    const t = new LapTracker(GATES, { minLapMs: MIN_LAP_MS });
+    Object.assign(t, { lap: r.lap, next: r.next, started: r.started, lapStartMs: r.lapStartMs, lastLapMs: r.lastLapMs, bestLapMs: r.bestLapMs });
+    const ev = t.update(prev.x, prev.z, x, z, now);
+    if (!ev.length) return false;
+    let changed = false;
+    for (const e of ev) {
+      if (e.type === 'checkpoint' || e.type === 'start' || e.type === 'lap') {
+        r.lastCpAt = now;
+        changed = true;
+      }
+    }
+    Object.assign(r, { lap: t.lap, next: t.next, started: t.started, lapStartMs: t.lapStartMs, lastLapMs: t.lastLapMs, bestLapMs: t.bestLapMs });
+    if (r.lap >= this.meta.laps) {
+      r.finishAt = now;
+      this.meta.firstFinishAt ??= now;
+      await this.scheduleAlarm();
+    }
+    this.maybeFinishRace();
+    return changed;
+  }
+
+  /** results when every racer still online has finished, or the window after the winner has run out */
+  private maybeFinishRace(force = false) {
+    if (this.meta.phase !== 'racing') return;
+    const racers = [...this.players.values()].filter((q) => q.rr?.inRace);
+    const waiting = racers.filter((q) => q.connected && !q.rr!.finishAt);
+    if (!force && (waiting.length || !racers.some((q) => q.rr!.finishAt))) return;
+    this.meta.phase = 'results';
+    this.meta.results = this.standings().map(({ q, position }) => ({
+      id: q.id, name: q.name, car: q.car, paint: q.paint, position,
+      totalMs: q.rr!.finishAt && this.meta.startAt ? q.rr!.finishAt - this.meta.startAt : null,
+      bestLapMs: q.rr!.bestLapMs || null,
+    }));
+  }
+
+  /** live order: finishers by time, then laps + checkpoints, then who got there first, then grid slot */
+  private standings(): { q: PlayerRec; position: number }[] {
+    const G = GATES.length;
+    const prog = (r: RaceRec) => (r.started ? r.lap * G + r.next : -1);
+    return [...this.players.values()]
+      .filter((q) => q.rr?.inRace)
+      .sort((a, b) => {
+        const ra = a.rr!, rb = b.rr!;
+        if (ra.finishAt || rb.finishAt) return (ra.finishAt || Infinity) - (rb.finishAt || Infinity);
+        return prog(rb) - prog(ra) || (ra.lastCpAt || Infinity) - (rb.lastCpAt || Infinity) || a.slot - b.slot;
+      })
+      .map((q, i) => ({ q, position: i + 1 }));
+  }
+
   /** everyone connected has loaded (or the load timeout passed): 3-2-1 */
   private maybeStartCountdown(force = false) {
     if (this.meta.phase !== 'countdown' || this.meta.startAt) return;
@@ -295,6 +417,12 @@ export class Room extends DurableObject<Env> {
 
   /** countdown → racing once the start time has passed */
   private async tickPhase(): Promise<boolean> {
+    if (this.meta.phase === 'racing' && this.meta.firstFinishAt && Date.now() >= this.meta.firstFinishAt + FINISH_WINDOW_MS) {
+      this.maybeFinishRace(true);
+      await this.save();
+      this.broadcastRoom();
+      return true;
+    }
     if (this.meta.phase === 'countdown' && !this.meta.startAt && this.meta.loadDeadline && Date.now() >= this.meta.loadDeadline) {
       this.maybeStartCountdown(true);
       await this.save();
@@ -315,6 +443,7 @@ export class Room extends DurableObject<Env> {
     for (const p of this.players.values()) if (!p.connected && p.lostAt) times.push(p.lostAt + RECONNECT_GRACE_MS);
     if (this.meta.phase === 'countdown' && this.meta.startAt) times.push(this.meta.startAt);
     if (this.meta.phase === 'countdown' && !this.meta.startAt && this.meta.loadDeadline) times.push(this.meta.loadDeadline);
+    if (this.meta.phase === 'racing' && this.meta.firstFinishAt) times.push(this.meta.firstFinishAt + FINISH_WINDOW_MS);
     if (this.meta.emptySince) times.push(this.meta.emptySince + EMPTY_ROOM_TTL_MS);
     if (times.length) await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, Math.min(...times)));
     else await this.ctx.storage.deleteAlarm();
@@ -359,14 +488,27 @@ export class Room extends DurableObject<Env> {
 
   // ------------------------------------------------------------------ output
   private info(): RoomInfo {
+    const pos = new Map(this.standings().map(({ q, position }) => [q.id, position]));
+    const startAt = this.meta.startAt;
     return {
       code: this.meta.code,
       phase: this.meta.phase,
       laps: this.meta.laps,
-      startAt: this.meta.startAt,
+      startAt,
+      results: this.meta.phase === 'results' ? this.meta.results ?? null : null,
+      endsAt: this.meta.phase === 'racing' && this.meta.firstFinishAt ? this.meta.firstFinishAt + FINISH_WINDOW_MS : null,
       players: [...this.players.values()]
         .sort((a, b) => a.joinedAt - b.joinedAt)
-        .map(({ id, name, car, paint, ready, connected, host, slot, loaded }) => ({ id, name, car, paint, ready, connected, host, slot, loaded: !!loaded })),
+        .map(({ id, name, car, paint, ready, connected, host, slot, loaded, rr }) => ({
+          id, name, car, paint, ready, connected, host, slot, loaded: !!loaded,
+          race: rr?.inRace
+            ? {
+              lap: rr.lap, cp: rr.next, finished: !!rr.finishAt,
+              totalMs: rr.finishAt && startAt ? rr.finishAt - startAt : null,
+              bestLapMs: rr.bestLapMs || null, lastLapMs: rr.lastLapMs || null, position: pos.get(id) ?? 0,
+            }
+            : null,
+        })),
     };
   }
 

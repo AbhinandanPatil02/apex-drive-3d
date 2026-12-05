@@ -61,6 +61,11 @@ test('M3 night preset: dark sky, lamps, headlights, budgets', async ({ page }) =
   await page.waitForTimeout(2500);
   await page.locator('canvas').click();
   expect((await state(page)).time).toBe('night');
+  // at night the car starts with dipped beams on; L switches them off and on again
+  expect((await state(page)).lights.head).toBe(1);
+  await page.keyboard.press('KeyL');
+  await page.waitForTimeout(300);
+  expect((await state(page)).lights.head).toBe(0);
   await page.screenshot({ path: 'test-shots/m3-night-grid-nolights.png' });
   await page.keyboard.press('KeyL');
   await page.waitForTimeout(300);

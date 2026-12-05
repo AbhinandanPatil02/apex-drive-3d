@@ -17,6 +17,10 @@ export const LAPS_DEFAULT = 3;
 export const COUNTDOWN_MS = 3500;
 /** start anyway if someone takes longer than this to load */
 export const LOAD_TIMEOUT_MS = 20_000;
+/** after the first car finishes, the others have this long before they're marked DNF */
+export const FINISH_WINDOW_MS = 60_000;
+/** laps faster than this are rejected (shortcut / glitch) */
+export const MIN_LAP_MS = 20_000;
 
 /** Room codes: 6 characters with no look-alikes (no 0/O, 1/I/L). */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -66,6 +70,33 @@ export interface PlayerInfo {
   slot: number;
   /** in the game and ready to race (countdown waits for everyone or a timeout) */
   loaded: boolean;
+  /** race progress (server-validated); null outside a race */
+  race: RaceProgress | null;
+}
+
+export interface RaceProgress {
+  /** completed laps */
+  lap: number;
+  /** next checkpoint gate index (0 = start/finish line) */
+  cp: number;
+  finished: boolean;
+  /** race time from GO to the finish */
+  totalMs: number | null;
+  bestLapMs: number | null;
+  lastLapMs: number | null;
+  /** 1-based live position */
+  position: number;
+}
+
+export interface RaceResult {
+  id: string;
+  name: string;
+  car: CarId;
+  paint: number | null;
+  position: number;
+  /** null = did not finish */
+  totalMs: number | null;
+  bestLapMs: number | null;
 }
 
 export interface RoomInfo {
@@ -75,6 +106,10 @@ export interface RoomInfo {
   players: PlayerInfo[];
   /** server time (ms) when the countdown ends / the race started; null while waiting for everyone to load */
   startAt: number | null;
+  /** final standings (phase 'results') */
+  results: RaceResult[] | null;
+  /** server time when the race ends for those still driving (60 s after the winner), else null */
+  endsAt: number | null;
 }
 
 /**
@@ -107,6 +142,7 @@ export type ClientMsg =
   | { t: 'loaded' } // my game finished loading (countdown waits for everyone)
   | { t: 'state'; s: CarState }
   | { t: 'toLobby' } // host only (from results)
+  | { t: 'restart' } // host only (from results): same grid, new countdown
   | { t: 'ping'; c: number };
 
 // ---------------------------------------------------------------- server → client
