@@ -156,6 +156,38 @@ export const SUPERCAR: CarConfig = {
   paint: { color: 0xa2280a, metalness: 0.45, roughness: 0.3, clearcoat: 1 },
 };
 
+/** American-style muscle coupe: heavy, rear-drive, huge low-down torque, loose rear (slides and burnouts). */
+export const MUSCLE: CarConfig = {
+  ...SPORTS,
+  id: 'muscle',
+  name: 'Brutus V8',
+  model: 'assets/models/cars/muscle.glb',
+  modelLod1: 'assets/models/cars/muscle_lod1.glb',
+  mass: 1880,
+  centerOfMass: [0, 0.52, 0.12],
+  inertia: [3500, 3900, 760],
+  colliders: [
+    { half: [0.92, 0.30, 2.45], offset: [0, 0.56, 0] },
+    { half: [0.68, 0.19, 0.95], offset: [0, 1.17, -0.22] },
+  ],
+  wheel: { radius: 0.355, track: 1.6, axleFront: 1.52, axleRear: -1.43, connectionY: 0.58 },
+  suspension: { ...SPORTS.suspension, restLength: 0.32, stiffness: 26, compression: 2.9, relaxation: 3.8, maxTravel: 0.25, antiRollFront: 22000, antiRollRear: 12000 },
+  tyres: { ...SPORTS.tyres, gripFront: 1.3, gripRear: 1.2 },
+  engine: {
+    torqueCurve: [[800, 460], [2000, 720], [3500, 880], [4800, 870], [5800, 800], [6300, 720]],
+    idleRpm: 750,
+    redlineRpm: 6200,
+    engineBrakeNm: 110,
+  },
+  gearbox: { ...SPORTS.gearbox, ratios: [3.0, 2.05, 1.52, 1.17, 0.94, 0.76], finalDrive: 3.1, upshiftRpm: 5900, downshiftRpm: 2600, shiftTime: 0.22 },
+  drive: 'RWD',
+  brakes: { maxForce: 24000, frontBias: 0.64, handbrakeForce: 6000 },
+  aero: { dragArea: 0.72, downforce: 0.12 },
+  maxSpeedKmh: 305,
+  cameras: { cockpit: [0.38, 1.16, -0.12], hood: [0, 1.12, 0.7] },
+  paint: { color: 0x8a0a10, metalness: 0.55, roughness: 0.28, clearcoat: 1 },
+};
+
 /** Four-door saloon: heavier, FWD, softer suspension, gentler power. */
 export const SEDAN: CarConfig = {
   ...SPORTS,
@@ -220,5 +252,6 @@ export const VAN: CarConfig = {
   paint: { color: 0x9a9da2, metalness: 0.25, roughness: 0.38, clearcoat: 0.6 },
 };
 
-export const CARS: Record<string, CarConfig> = { sports: SPORTS, supercar: SUPERCAR, sedan: SEDAN, van: VAN };
-export const CAR_ORDER = ['sports', 'supercar', 'sedan', 'van'];
+// the Corvane RS stays loadable by id (?car=supercar) but is no longer in the line-up; the Brutus V8 took its slot
+export const CARS: Record<string, CarConfig> = { sports: SPORTS, muscle: MUSCLE, supercar: SUPERCAR, sedan: SEDAN, van: VAN };
+export const CAR_ORDER = ['sports', 'muscle', 'sedan', 'van'];

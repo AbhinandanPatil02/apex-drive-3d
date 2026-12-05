@@ -259,7 +259,7 @@ def body_section(spec, fns, u):
            (hw * 0.985, zs + (zbelt - zs) * 0.55), (wbelt, zbelt)]
     if "valley" in fns:
         # sculpted bonnet: raised fender crests either side, centre dipping into a valley between them
-        d = max(0.0, fns["valley"](u))
+        d = fns["valley"](u)  # > 0 dips the centre (valley), < 0 raises it (power bulge)
         hood = [(wbelt * 0.86, zbelt + (zt - zbelt) * 0.80), (wbelt * 0.70, zt),
                 (wbelt * 0.42, zt - d * 0.80), (0.0, zt - d)]
     else:
@@ -1023,6 +1023,53 @@ def build_aero(spec, M, col):
 
 
 # ----------------------------------------------------------------------------- assembly / export / preview
+def build_scoop(spec, body, M, col):
+    """Bonnet air scoop: a body-coloured hump sitting on the bonnet surface (found by ray casts), tallest at the
+    open front mouth and fading into the bonnet towards the windscreen; a dark recessed intake inside the mouth.
+    spec["scoop"] = (y_front, y_back, half_width, height)"""
+    y0, y1, w, h = spec["scoop"]
+
+    def surf(x, y):
+        hit, loc, _n, _i = body.ray_cast(Vector((x, y, 3.0)), Vector((0, 0, -1)))
+        return loc.z if hit else None
+
+    bm = bmesh.new()
+    nsec, nx = 16, 14
+    rings = []
+    for j in range(nsec + 1):
+        t = j / nsec
+        y = lerp(y0, y1, t)
+        ww = w * (1 - 0.22 * t)
+        hh = h * (1 - t) ** 0.85 + 0.003
+        ring = []
+        for k in range(nx + 1):
+            x = -ww + 2 * ww * k / nx
+            s = x / ww
+            z0 = surf(x, y)
+            if z0 is None:
+                bm.free()
+                return []
+            ring.append(bm.verts.new((x, y, z0 - 0.006 + (hh + 0.006) * max(0.0, 1 - s ** 4) ** 0.5)))
+        rings.append(ring)
+    for j in range(nsec):
+        for k in range(nx):
+            f = bm.faces.new((rings[j][k], rings[j][k + 1], rings[j + 1][k + 1], rings[j + 1][k]))
+            f.smooth = True
+    # recessed dark intake inside the open front
+    mouth = [bm.verts.new(v.co + Vector((0, 0.035, 0))) for v in rings[0]]
+    for k in range(nx):
+        f = bm.faces.new((rings[0][k + 1], rings[0][k], mouth[k], mouth[k + 1]))
+        f.material_index = 1
+    f = bm.faces.new(mouth[::-1])
+    f.material_index = 1
+    bm.normal_update()
+    for f in bm.faces:  # shell faces should point up / out, the mouth forward (-Y)
+        if (f.material_index == 0 and f.normal.z < 0) or (f.material_index == 1 and f.normal.y > 0):
+            f.normal_flip()
+    common.step("bonnet air scoop")
+    return [obj_from_bm("Scoop", bm, [M["paint"], M["vent"]], col)]
+
+
 def build_car(spec, lod):
     common.reset_scene()
     M = make_materials(spec)
@@ -1031,6 +1078,8 @@ def build_car(spec, lod):
     body, glass, hood, extra = build_body(spec, M, col, lod)
     objs = [body, glass] + ([hood] if hood else []) + extra
     objs += build_lights_and_trim(spec, M, body, col, hood)
+    if spec.get("scoop"):
+        objs += build_scoop(spec, body, M, col)
     if lod == 0 and hood:
         objs.append(build_engine_bay(hood, M, col))
     tw = spec["track"] / 2

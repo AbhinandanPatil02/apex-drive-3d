@@ -9,12 +9,12 @@ test('car select: cards, paint, time, keyboard, Drive resolves the pick; console
   await page.goto('/dev/carselect.html');
   await expect(page.locator('[data-screen="car-select"]')).toBeVisible();
   await page.waitForFunction(() => document.querySelector('.cs')?.getAttribute('data-loaded') === 'sports', null, { timeout: 30_000 });
-  await expect(page.locator('.cs .card')).toHaveCount(4); // sports, supercar, sedan, van
+  await expect(page.locator('.cs .card')).toHaveCount(4); // sports, muscle, sedan, van
   await page.waitForTimeout(600);
   await page.screenshot({ path: shot('carselect-sports.png') });
 
-  await page.locator('.cs .card[data-car="supercar"]').click();
-  await page.waitForFunction(() => document.querySelector('.cs')?.getAttribute('data-loaded') === 'supercar', null, { timeout: 30_000 });
+  await page.locator('.cs .card[data-car="muscle"]').click();
+  await page.waitForFunction(() => document.querySelector('.cs')?.getAttribute('data-loaded') === 'muscle', null, { timeout: 30_000 });
   await page.keyboard.press('ArrowRight'); // -> sedan
   await page.waitForFunction(() => document.querySelector('.cs')?.getAttribute('data-loaded') === 'sedan', null, { timeout: 30_000 });
   await page.getByRole('button', { name: 'Paint: Racing red' }).click();

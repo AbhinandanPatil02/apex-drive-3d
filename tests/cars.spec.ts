@@ -4,7 +4,7 @@ type S = { speedKmh: number; gear: number };
 const state = (page: Page) => page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
 const shot = (n: string) => `${process.env.SHOT_DIR ?? 'test-results'}/${n}`;
 
-for (const id of ['sports', 'supercar', 'sedan', 'van']) {
+for (const id of ['sports', 'muscle', 'sedan', 'van']) {
   test(`car ${id}: loads, drives, stays in budget, console clean`, async ({ page }) => {
     const problems: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
@@ -30,5 +30,5 @@ test('V switches to the next car', async ({ page }) => {
   await page.goto('/?car=sports');
   await page.waitForFunction(() => (window as unknown as { __apex?: { ready?: boolean } }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.keyboard.press('KeyV');
-  await page.waitForURL(/car=supercar/, { timeout: 10_000 });
+  await page.waitForURL(/car=muscle/, { timeout: 10_000 });
 });
