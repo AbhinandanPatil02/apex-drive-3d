@@ -98,7 +98,7 @@ from the preset.
 | Medium | 1 | 1.25 | 1024 px map | 3 km | |
 | High | 1 | 1.5 | 2048 px map | 3 km | |
 
-Post-processing per preset (FXAA and bloom on Medium; SMAA, AO and bloom on High) is being added now.
+Post-processing per preset: **Low** none · **Medium** light bloom (lamps, brake/reverse lights, nitro) + SMAA · **High** ambient occlusion (GTAO, reusing the main depth buffer) + light bloom + SMAA. SMAA replaces the brief's FXAA on Medium: it is as cheap and sharper, and three's FXAA shader trips compiler warnings on Windows/ANGLE.
 
 Measured on this laptop (RTX 3050) at 1080p in the worst-case view:
 

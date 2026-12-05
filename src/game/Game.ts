@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { initTextures } from '../assets/textures.ts';
+import { PostFx } from '../render/PostFx.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { DEFAULT_BINDINGS, Keyboard, type Action } from '../controls/Keyboard.ts';
@@ -30,6 +31,7 @@ export class Game {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+  private post!: PostFx;
   private world!: RAPIER.World;
   private events!: RAPIER.EventQueue;
   private car!: Car;
@@ -74,6 +76,7 @@ export class Game {
   constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
+    this.post = new PostFx(this.renderer, this.scene, this.camera);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -128,6 +131,7 @@ export class Game {
   applySettings(s: Settings) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_CAP[s.quality]) * s.resolutionScale);
     this.resize();
+    this.post.setQuality(s.quality); // post-processing per preset (none / FXAA + bloom / AO + bloom + SMAA)
     // view distance + detail per preset (draw-call / triangle budgets, brief §10)
     this.camera.far = VIEW_DISTANCE[s.quality];
     this.camera.updateProjectionMatrix();
@@ -379,6 +383,7 @@ export class Game {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
+    this.post?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -456,7 +461,7 @@ export class Game {
     if (this.paused && !this.net) {
       // frozen world behind the menu (Esc in the menu resumes)
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
-      this.renderer.render(this.scene, this.camera);
+      this.post.render(dt);
       return;
     }
     if (this.paused) {
@@ -521,7 +526,7 @@ export class Game {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toast.style.opacity = '0';
     }
-    this.renderer.render(this.scene, this.camera);
+    this.post.render(dt);
     const info = this.renderer.info.render;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.renderQuat);
     this.hud.update(dt, {

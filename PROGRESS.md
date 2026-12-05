@@ -280,7 +280,13 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
   car select has a phone landscape layout (parallel session); portrait shows the rotate prompt.
 - Simplification: phone testing is emulation in desktop Chromium (real-device FPS not measured; Low is sized
   to stay well inside the budget). Medium and High share the same scene detail; High adds the bigger
-  shadow map and pixel ratio. No post-processing pass yet (brief lists FXAA/SMAA + bloom for Medium/High).
+  shadow map, pixel ratio and AO.
+- **Post-processing** (`src/render/PostFx.ts`): Low none; Medium light bloom + SMAA; High GTAO (reuses the main
+  depth buffer, so no second scene pass) + bloom + SMAA. A clamp pass before bloom stops half-float overflow from
+  sun glints turning the whole frame black. Bloom threshold 2.6 (HDR): only real light sources glow.
+  SMAA instead of FXAA on Medium (three's FXAA trips ANGLE compiler warnings; SMAA is as cheap and sharper).
+  Budgets with post FX: Medium 175 draws, High 181 draws, 60 fps; m8-budget also checks the frame is not black
+  and the console is clean.
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).

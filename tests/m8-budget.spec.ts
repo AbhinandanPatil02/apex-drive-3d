@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { PNG } from 'pngjs';
 
 // Measures draw calls / triangles per quality preset at several spots around the track (brief §10 budget table)
 // and writes test-shots/m8-budget.json. Budgets are asserted; FPS is logged (headless GPU timing is indicative only).
@@ -14,6 +15,9 @@ const SPOTS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
 for (const q of ['low', 'medium', 'high'] as const) {
   test(`M8 budget: ${q}`, async ({ page }) => {
     test.setTimeout(180_000);
+    const problems: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
+    page.on('pageerror', (e) => problems.push(e.message));
     await page.addInitScript((q) => localStorage.setItem('apex-drive-3d.settings.v1', JSON.stringify({ quality: q, ...(q === 'low' ? { resolutionScale: 0.75, shadows: 'off' } : { resolutionScale: 1, shadows: q }), showFps: true })), q);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/?drive&car=sports');
@@ -47,5 +51,12 @@ for (const q of ['low', 'medium', 'high'] as const) {
     const worst = { calls: Math.max(...rows.map((r) => r.calls)), tris: Math.max(...rows.map((r) => r.tris)) };
     expect(worst.calls, `${q} draw calls`).toBeLessThanOrEqual(BUDGET[q].calls);
     expect(worst.tris, `${q} triangles`).toBeLessThanOrEqual(BUDGET[q].tris);
+    // the post-processing chain (bloom / SMAA / AO) must actually show the scene, not a black frame
+    const png = PNG.sync.read(await page.screenshot({ clip: { x: 400, y: 250, width: 1100, height: 500 } }));
+    let sum = 0;
+    for (let k = 0; k < png.data.length; k += 4) sum += png.data[k] + png.data[k + 1] + png.data[k + 2];
+    const lum = sum / (png.data.length / 4) / 3;
+    expect(lum, `${q} frame brightness`).toBeGreaterThan(60);
+    expect(problems, problems.join(' | ')).toEqual([]);
   });
 }
