@@ -1,14 +1,14 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M2 done, M3 ~80%** (~29% of total work). Estimate remaining: ~29–41 working hours across M3–M9.
+Overall: **M0–M3 done, M4 ~85%** (~40% of total work). Estimate remaining: ~22–32 working hours across M4–M9.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
 | M0 | Machine check & setup | ✅ Done 2026-12-05 | — |
 | M1 | First drivable slice (sports car GLB, test track, Three.js scene, Rapier vehicle, keyboard) | ✅ Done 2026-12-05 | — |
 | M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
-| M3 | Full environment + supercar + sedan | ⏳ Steps 1–3 done, step 4 (cars) in progress | 8–12 h |
-| M4 | Lights, HUD, settings, audio | ⬜ | 4–6 h |
+| M3 | Full environment + supercar + sedan | ✅ Done 2026-12-05 | — |
+| M4 | Lights, HUD, settings, audio | ⏳ HUD, pause, settings, lights, audio done; touch controls wiring left | ~1 h |
 | M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
 | M7 | Racing (server-validated) | ⬜ | 3–5 h |
@@ -177,8 +177,33 @@ game holds **60 fps** with 115–147 draws and ~320–370k tris at the grid/hill
 trees, no foliage alpha-to-coverage, smaller shadow map). Tip: in Windows Settings → Display → Graphics, set Chrome to
 "High performance" so the game uses the RTX.
 
-**Remaining in M3:** step 4 — supercar + sedan (in progress in a parallel session; sports car draws already cut
-from ~76 to ~20 by merging static meshes, commit 10534e4).
+**Step 4 — supercar + sedan ✅** (parallel session, 313e513): AWD supercar, FWD four-door sedan from car_lib,
+V / `?car=` switching; car meshes merged by material (~20 draws per car). Tyre fixes: physics road surface matches
+the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat sheet (6301764);
+`tests/tyres-ground.spec.ts` checks every tyre is within 3 cm of the visible ground.
+
+## M4 — Lights, HUD, settings, audio ⏳ (50d868d)
+**Done**
+- **HUD** (`src/ui/Hud.ts`): speedometer with rpm arc + redline, gear D1–6/R/N, nitro, OFF-ROAD warning,
+  lap box (lap, time, best, last, position slot for races), SVG minimap (roads, start line, heading arrow),
+  light status icons (dipped, main beam, indicators, hazards, brake), pause button, optional FPS/draws/tris counter.
+- **Pause menu** (`src/ui/PauseMenu.ts`, Esc or button; the world freezes, audio suspends): Resume, Restart
+  (back to the grid, lap timing reset), Return to menu (fresh start until the M5 menu exists). Tabs: Camera (view,
+  chase distance/height, orbit and mouse-look sensitivity), Graphics (Low/Medium/High preset, shadows off/low/
+  medium/high, resolution scale, FPS counter), Audio (master/engine/effects volume, mute), Controls (rebind every
+  action, a reused key moves to the new action, reset to defaults).
+- **Settings** (`src/config/settings.ts`): saved to localStorage, sanitised on load; first run Low on mobile,
+  Medium on desktop. Applied live (pixel ratio, shadow map size, camera, audio buses, bindings).
+- **Lights**: dipped/main-beam SpotLights (M3) + soft additive beam cones at night; brake, reverse, indicators
+  (1.5 Hz) and hazards with relay tick (earlier).
+- **Audio** (`CarAudio.ts`): engine bus + effects bus + master, day ambience (air bed + birdsong), night ambience
+  (darker bed + crickets), UI click sounds, suspend while paused. Engine, tyres, brakes, crash, wind, nitro,
+  indicator tick were done earlier by the parallel session.
+- Tests: `m4-hud-menu.spec.ts` (HUD values and icons, pause freezes the car, restart, settings survive a reload,
+  rebinding headlights to K works). Full suite 18/18, physics 38, checkpoints 15.
+
+**Left:** wire the mobile touch controls (`src/controls/Touch.ts`, being built in the parallel session along with
+the car-select screen `src/ui/CarSelect.ts` for M5) into Game.
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
