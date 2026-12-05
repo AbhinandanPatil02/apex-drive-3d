@@ -1,13 +1,13 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M2 done** (~22% of total work). Estimate remaining: ~29–41 working hours across M3–M9.
+Overall: **M0–M2 done, M3 ~80%** (~29% of total work). Estimate remaining: ~29–41 working hours across M3–M9.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
 | M0 | Machine check & setup | ✅ Done 2026-12-05 | — |
 | M1 | First drivable slice (sports car GLB, test track, Three.js scene, Rapier vehicle, keyboard) | ✅ Done 2026-12-05 | — |
 | M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
-| M3 | Full environment + supercar + sedan | ⏳ In progress | 8–12 h |
+| M3 | Full environment + supercar + sedan | ⏳ Steps 1–3 done, step 4 (cars) in progress | 8–12 h |
 | M4 | Lights, HUD, settings, audio | ⬜ | 4–6 h |
 | M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
@@ -143,6 +143,42 @@ ode tools/world-inspect.ts out.svg (lengths, grades, clearances, top-down map), 
 **Sports car + audio (done in a parallel session, commits a67eaec, c8c7a23)**: convertible soft top (B), matte black
 racing look (splitter, skirts, wing, air vents), procedural Web Audio with a cross-plane V8 AudioWorklet (engine,
 shifts, nitro, tyre squeal, wind, crash, indicator tick; M = mute) — covers most of the M4 audio item.
+
+**Step 2 — environment kits ✅** (bb46459, 83ed688, d57e3c5, 8318255) `blender/scripts/env_kits.py` + `kit_lib.py`
+- Props, buildings (pit garage, grandstand, control tower, houses, sheds, start gantry), street lights, signs, rocks;
+  placed from world.json (`scenery.ts`), instanced in `SceneryView.ts` (<= 2 draws per asset), colliders for solid ones.
+- Vegetation: foliage atlas (`foliage_atlas.py`, leaves + pine sprays rendered in Blender, alpha dilated).
+  Pine = 15 levels x 7 crossed branch cards, broadleaf = 120 crossed cards in an ellipsoid crown, bush = 16 cards;
+  crown-centre (bent) normals + baked AO as vertex colour; shader keeps bent normals on back faces.
+- 3-level tree LOD: near (< 75 m, casts shadows) / mid (< 160 m) / far = impostor billboards rendered in Blender
+  (unlit albedo on 2 crossed quads, 8 tris). Tree triangles ~120k -> ~50k while looking much denser.
+  Only tree groups whose LOD changed are re-uploaded.
+- White-trees bug fixed (foliage was merged into the flat vertex-colour material, losing its texture).
+- Dev tools: `window.__scenery.drawBreakdown()` and `tests/zz-perf.spec.ts` (draws/tris per object at 3 viewpoints).
+
+**Step 3 — checkpoints + Day/Night ✅**
+- `shared/checkpoints.ts` (no three.js, reusable by the M7 server): gate crossing test, `LapTracker`
+  (start on the line, checkpoints in order, lap/best times, missed checkpoint = lap not counted, wrong way,
+  minimum lap time). `src/racing/trackCheckpoints.ts`: 12 gates every ~150 m on the circuit, gate 0 = start line,
+  moved clear of the hill-road junctions. Toasts for lap/missed/wrong way; HUD line shows lap, time, best, CP n/12.
+- Day/Night (`Lighting.ts`): **N** toggles, `?time=night` URL param. Night = generated starry sky with moon
+  (canvas equirect + PMREM), cool moonlight as the shadow light, dark fog; street-lamp heads + start gantry glow;
+  one additive light pool per street lamp on the road (single instanced draw). Real headlight beams: 2 SpotLights
+  at the Light_Head lenses, dipped (L) / main beam (Shift+L), no shadows; intensity 0 when off (no recompiles).
+- Shaders are compiled with all car lights on at load (removed a ~1 s hitch on the first L / brake).
+- Tests: `npm run test:logic` 15/15 (gates, 3 clean laps, running wide counts, cutting the track doesn't,
+  wrong way, too-fast lap rejected); Playwright 10/10 incl. new m3-checkpoints-night (lap timer starts on the line,
+  gate 1 counted, night + dipped/main beam, back to day with N, < 200 draws, clean console).
+
+**GPU note (important):** Playwright's Chromium was running on the **Intel Iris Xe**, not the RTX 3050 (earlier fps
+numbers were Intel numbers). `playwright.config.ts` now passes `--force_high_performance_gpu`: on the RTX 3050 the
+game holds **60 fps** with 115–147 draws and ~320–370k tris at the grid/hill/circuit views. On the Intel iGPU it runs
+~30–40 fps with ~1 s hitches when the near broadleaf trees re-upload → to fix in M8 (Low preset: fewer/cheaper near
+trees, no foliage alpha-to-coverage, smaller shadow map). Tip: in Windows Settings → Display → Graphics, set Chrome to
+"High performance" so the game uses the RTX.
+
+**Remaining in M3:** step 4 — supercar + sedan (in progress in a parallel session; sports car draws already cut
+from ~76 to ~20 by merging static meshes, commit 10534e4).
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).

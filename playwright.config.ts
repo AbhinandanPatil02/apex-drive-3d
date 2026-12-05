@@ -11,7 +11,7 @@ export default defineConfig({
     viewport: { width: 1600, height: 900 },
     launchOptions: {
       // use the real GPU (RTX 3050 via ANGLE/D3D11) instead of software WebGL
-      args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader'],
+      args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--force_high_performance_gpu'],
     },
   },
   webServer: {

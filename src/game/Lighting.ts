@@ -1,16 +1,49 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 
 export interface LightingOptions {
   shadowMapSize: number; // 0 = no shadows
 }
 
-/** Day preset: HDRI sky for background + reflections, one shadow-casting sun that follows the player. */
+export type TimeOfDay = 'day' | 'night';
+
+interface PresetValues {
+  sunColor: number; sunIntensity: number; dir: THREE.Vector3;
+  hemiSky: number; hemiGround: number; hemiIntensity: number;
+  fog: number; fogNear: number; fogFar: number;
+  envIntensity: number; bgIntensity: number;
+}
+
+const PRESETS: Record<TimeOfDay, PresetValues> = {
+  day: {
+    sunColor: 0xfff1dc, sunIntensity: 3.2, dir: new THREE.Vector3(-0.45, 0.62, -0.64).normalize(),
+    hemiSky: 0xbfd6ff, hemiGround: 0x4a5236, hemiIntensity: 0.35,
+    fog: 0xb9c7d6, fogNear: 220, fogFar: 1400, envIntensity: 0.9, bgIntensity: 1.0,
+  },
+  // moonlight: cool, dim, still casting soft shadows; the dark makes headlights and street lamps matter
+  night: {
+    sunColor: 0x9db4ff, sunIntensity: 0.32, dir: new THREE.Vector3(0.5, 0.55, 0.67).normalize(),
+    hemiSky: 0x30446e, hemiGround: 0x0b0d10, hemiIntensity: 0.22,
+    fog: 0x0a111c, fogNear: 60, fogFar: 650, envIntensity: 0.55, bgIntensity: 1.0,
+  },
+};
+
+/**
+ * Day / Night presets. Day: HDRI sky for background + reflections, one shadow-casting sun that follows the
+ * player. Night: generated starry sky with a moon, moonlight as the shadow light, dark fog; street lamps and
+ * headlights carry the scene.
+ */
 export class Lighting {
   readonly sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
   readonly hemi = new THREE.HemisphereLight(0xbfd6ff, 0x4a5236, 0.35);
-  private readonly sunDir = new THREE.Vector3(-0.45, 0.62, -0.64).normalize();
+  /** car headlight beams (intensity 0 when off, so toggling never recompiles shaders) */
+  readonly headlights: THREE.SpotLight[] = [];
+  preset: TimeOfDay = 'day';
+  private readonly sunDir = PRESETS.day.dir.clone();
   private readonly shadowExtent = 38;
+  private daySky?: { bg: THREE.Texture; env: THREE.Texture };
+  private nightSky?: { bg: THREE.Texture; env: THREE.Texture };
+  private renderer?: THREE.WebGLRenderer;
 
   constructor(private scene: THREE.Scene, opts: LightingOptions) {
     this.sun.castShadow = opts.shadowMapSize > 0;
@@ -36,10 +69,78 @@ export class Lighting {
     const pmrem = new THREE.PMREMGenerator(renderer);
     const env = pmrem.fromEquirectangular(hdr).texture;
     pmrem.dispose();
-    this.scene.environment = env;
-    this.scene.environmentIntensity = 0.9;
-    this.scene.background = hdr;
-    this.scene.backgroundIntensity = 1.0;
+    this.renderer = renderer;
+    this.daySky = { bg: hdr, env };
+    this.apply();
+  }
+
+  setPreset(p: TimeOfDay) {
+    this.preset = p;
+    this.apply();
+  }
+
+  private apply() {
+    const v = PRESETS[this.preset];
+    this.sun.color.setHex(v.sunColor);
+    this.sun.intensity = v.sunIntensity;
+    this.sunDir.copy(v.dir);
+    this.hemi.color.setHex(v.hemiSky);
+    this.hemi.groundColor.setHex(v.hemiGround);
+    this.hemi.intensity = v.hemiIntensity;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.setHex(v.fog);
+    fog.near = v.fogNear;
+    fog.far = v.fogFar;
+    if (this.preset === 'night' && !this.nightSky && this.renderer) this.nightSky = buildNightSky(this.renderer, v.dir);
+    const sky = this.preset === 'night' ? this.nightSky : this.daySky;
+    if (sky) {
+      this.scene.background = sky.bg;
+      this.scene.environment = sky.env;
+    }
+    this.scene.environmentIntensity = v.envIntensity;
+    this.scene.backgroundIntensity = v.bgIntensity;
+  }
+
+  /**
+   * Two headlight spots on the car (at its Light_Head_* lenses). Real lights, no shadows (cheap).
+   * level: 0 off, 1 dipped, 2 main beam.
+   */
+  attachHeadlights(root: THREE.Object3D) {
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const lenses: THREE.Vector3[] = [];
+    root.traverse((o) => {
+      if (o.name.startsWith('Light_Head')) {
+        const b = new THREE.Box3().setFromObject(o);
+        if (!b.isEmpty()) lenses.push(b.getCenter(new THREE.Vector3()).applyMatrix4(inv));
+      }
+    });
+    if (lenses.length === 0) {
+      const b = new THREE.Box3().setFromObject(root);
+      const c = b.getCenter(new THREE.Vector3()).applyMatrix4(inv);
+      lenses.push(new THREE.Vector3(-0.6, 0.65, c.z + b.getSize(new THREE.Vector3()).z / 2), new THREE.Vector3(0.6, 0.65, c.z + b.getSize(new THREE.Vector3()).z / 2));
+    }
+    // left / right pair (merge lenses by side)
+    const sides = [lenses.filter((l) => l.x < 0), lenses.filter((l) => l.x >= 0)].filter((s) => s.length);
+    for (const side of sides) {
+      const pos = side.reduce((a, l) => a.add(l), new THREE.Vector3()).divideScalar(side.length);
+      const spot = new THREE.SpotLight(0xfff3e0, 0, 110, 0.5, 0.55, 1.3);
+      spot.position.copy(pos);
+      spot.target.position.set(pos.x * 1.4, -0.3, pos.z + 24);
+      spot.castShadow = false;
+      spot.name = 'HeadlightBeam';
+      root.add(spot, spot.target);
+      this.headlights.push(spot);
+    }
+  }
+
+  setHeadlights(level: number) {
+    for (const s of this.headlights) {
+      s.intensity = level === 0 ? 0 : level === 1 ? 260 : 520;
+      s.angle = level === 2 ? 0.38 : 0.5;
+      s.distance = level === 2 ? 190 : 110;
+      s.target.position.y = level === 2 ? 0.4 : -0.3;
+    }
   }
 
   /** Keep a tight shadow frustum centred on the player, snapped to texels to avoid shimmering. */
@@ -55,4 +156,56 @@ export class Lighting {
     this.sun.position.copy(snapped).addScaledVector(this.sunDir, 120);
     this.sun.target.updateMatrixWorld();
   }
+}
+
+/** Night sky: deep blue gradient, horizon glow, a few thousand stars and a moon (equirectangular canvas). */
+function buildNightSky(renderer: THREE.WebGLRenderer, moonDir: THREE.Vector3) {
+  const W = 2048;
+  const H = 1024;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#01030a');
+  grad.addColorStop(0.3, '#040a1a');
+  grad.addColorStop(0.47, '#14233d');
+  grad.addColorStop(0.5, '#1d2c45');
+  grad.addColorStop(0.53, '#0b0f16');
+  grad.addColorStop(1, '#040506');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, W, H);
+  // stars (upper half), denser and brighter towards the zenith
+  let seed = 1234567;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 4200; i++) {
+    const y = Math.pow(rnd(), 1.4) * H * 0.48;
+    const x = rnd() * W;
+    const b = rnd();
+    const a = (0.25 + 0.75 * b * b) * (1 - y / (H * 0.5)) ** 0.5;
+    g.fillStyle = `rgba(${200 + rnd() * 55 | 0},${210 + rnd() * 45 | 0},255,${a.toFixed(3)})`;
+    const r = b > 0.985 ? 1.6 : b > 0.9 ? 1.1 : 0.7;
+    g.fillRect(x, y, r, r);
+  }
+  // moon: equirect position of moonDir (three.js equirect convention)
+  const u = Math.atan2(moonDir.z, moonDir.x) / (2 * Math.PI) + 0.5;
+  const v = Math.asin(THREE.MathUtils.clamp(moonDir.y, -1, 1)) / Math.PI + 0.5;
+  const mx = u * W;
+  const my = (1 - v) * H;
+  const glow = g.createRadialGradient(mx, my, 0, mx, my, 90);
+  glow.addColorStop(0, 'rgba(190,205,255,0.35)');
+  glow.addColorStop(1, 'rgba(190,205,255,0)');
+  g.fillStyle = glow;
+  g.fillRect(mx - 90, my - 90, 180, 180);
+  g.fillStyle = '#eef2ff';
+  g.beginPath();
+  g.arc(mx, my, 11, 0, Math.PI * 2);
+  g.fill();
+  const bg = new THREE.CanvasTexture(cv);
+  bg.mapping = THREE.EquirectangularReflectionMapping;
+  bg.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromEquirectangular(bg).texture;
+  pmrem.dispose();
+  return { bg, env };
 }

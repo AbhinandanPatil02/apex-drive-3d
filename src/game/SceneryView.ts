@@ -50,7 +50,7 @@ export class SceneryView {
   /** street-lamp lens materials (night preset turns their emission up) */
   readonly lampMaterials: THREE.MeshStandardMaterial[] = [];
   readonly gantryMaterials: THREE.MeshStandardMaterial[] = [];
-  private lodSets: { levels: THREE.InstancedMesh[][]; items: Placement[] }[] = [];
+  private lodSets: { levels: THREE.InstancedMesh[][]; items: Placement[]; levelOf: Int8Array }[] = [];
   private lodTimer = 0;
   private readonly uniqueCounts: Record<string, number> = {};
   private readonly m = new THREE.Matrix4();
@@ -172,7 +172,7 @@ export class SceneryView {
         nearMeshes.forEach((im) => this.finish(im, items.length));
         continue;
       }
-      this.lodSets.push({ levels, items });
+      this.lodSets.push({ levels, items, levelOf: new Int8Array(items.length).fill(-1) });
     }
   }
 
@@ -183,6 +183,9 @@ export class SceneryView {
     im.receiveShadow = true;
     im.frustumCulled = false; // instances span the whole map
     if (tinted) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
+    // LOD swaps rewrite these buffers several times a second: as STATIC buffers ANGLE/D3D11 stalls ~1 s per update
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    im.instanceColor?.setUsage(THREE.DynamicDrawUsage);
     this.group.add(im);
     return im;
   }
@@ -212,15 +215,26 @@ export class SceneryView {
     this.lodTimer = 0.25;
     const d2 = LOD_DIST.map((d) => d * d);
     for (const set of this.lodSets) {
-      const counts = set.levels.map(() => 0);
+      // only rebuild (and re-upload) a set when some tree actually changed level: buffer uploads are what
+      // costs on integrated GPUs, not this loop
       const last = set.levels.length - 1;
-      for (const it of set.items) {
+      let changed = force;
+      const lv = new Int8Array(set.items.length);
+      set.items.forEach((it, i) => {
         const dd = (it.x - camPos.x) ** 2 + (it.z - camPos.z) ** 2;
         let l = 0;
         while (l < last && dd >= d2[l]) l++;
+        lv[i] = l;
+        if (l !== set.levelOf[i]) changed = true;
+      });
+      if (!changed) continue;
+      set.levelOf = lv;
+      const counts = set.levels.map(() => 0);
+      set.items.forEach((it, i) => {
+        const l = lv[i];
         for (const im of set.levels[l]) this.place(im, counts[l], it, !!im.instanceColor);
         counts[l]++;
-      }
+      });
       set.levels.forEach((ims, l) => ims.forEach((im) => this.finish(im, counts[l])));
     }
   }

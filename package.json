@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "playwright test",
     "test:physics": "node tests/physics-sanity.ts",
+    "test:logic": "node tests/checkpoints-sanity.ts",
     "assets": "powershell -ExecutionPolicy Bypass -File blender/run.ps1 -Script build_all.py -Headless"
   },
   "dependencies": {

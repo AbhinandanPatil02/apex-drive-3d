@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { TrackLayout, type Road } from './trackLayout.ts';
 import { RAIL_HEIGHT, buildTrackPhysics } from './TrackPhysics.ts';
-import { buildScenery, type Placement } from './scenery.ts';
+import { LAMP_OFFSET, buildScenery, type Placement } from './scenery.ts';
 import { SceneryView } from './SceneryView.ts';
 
 type Rapier = typeof RAPIER_NS;
@@ -45,6 +45,55 @@ export class TestTrack {
   /** Call every frame (tree LOD around the camera). */
   update(dt: number, camPos: THREE.Vector3) {
     this.view?.update(dt, camPos);
+  }
+
+  private pools?: THREE.InstancedMesh;
+
+  /** Night: street lamps glow and throw baked light pools onto the road; Day: lamps off. */
+  setNight(on: boolean) {
+    if (on && !this.pools) this.pools = this.buildLightPools();
+    if (this.pools) this.pools.visible = on;
+    for (const m of this.view?.lampMaterials ?? []) m.emissiveIntensity = on ? 6 : 0.15;
+    for (const m of this.view?.gantryMaterials ?? []) m.emissiveIntensity = on ? 2.2 : 0.6;
+  }
+
+  /** One additive, radial-gradient decal under every street-lamp head (single instanced draw). */
+  private buildLightPools() {
+    const lamps = this.scenery.filter((p) => p.asset === 'SM_StreetLight');
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const g = cv.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.14)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.MeshBasicMaterial({
+      name: 'MAT_LampPool', map: tex, color: new THREE.Color(1.0, 0.78, 0.5).multiplyScalar(0.55),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      polygonOffset: true, polygonOffsetFactor: -4,
+    });
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const im = new THREE.InstancedMesh(geo, mat, lamps.length);
+    im.name = 'LampPools';
+    im.frustumCulled = false;
+    im.renderOrder = 2;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    lamps.forEach((p, i) => {
+      const s = p.scale;
+      const x = p.x + Math.sin(p.yaw) * LAMP_OFFSET[2] * s;
+      const z = p.z + Math.cos(p.yaw) * LAMP_OFFSET[2] * s;
+      const y = this.layout.heightAt(x, z) + 0.12;
+      m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(20, 1, 20));
+      im.setMatrixAt(i, m);
+    });
+    this.group.add(im);
+    return im;
   }
 
   /** Concrete slabs for the flat pads (pit apron, building bases). */

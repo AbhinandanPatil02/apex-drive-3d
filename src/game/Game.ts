@@ -6,10 +6,12 @@ import { CameraRig, CAMERA_LABELS } from '../camera/CameraRig.ts';
 import { Car } from '../vehicles/Car.ts';
 import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
 import type { LightState } from '../vehicles/CarModel.ts';
-import { Lighting } from './Lighting.ts';
+import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
 import { DebugHud } from '../ui/DebugHud.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
+import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
+import { circuitGates } from '../racing/trackCheckpoints.ts';
 
 const STEP = 1 / 60;
 
@@ -39,6 +41,8 @@ export class Game {
   private decel = 0; // smoothed braking deceleration, m/s^2
   readonly audio = new CarAudio();
   private shake = 0;
+  private laps!: LapTracker;
+  private lapPrev = new THREE.Vector3();
 
   constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS)) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -72,6 +76,19 @@ export class Game {
     this.container.append(this.crashFlash, this.toast);
   }
 
+  setTimeOfDay(t: TimeOfDay) {
+    this.lighting.setPreset(t);
+    this.track.setNight(t === 'night');
+  }
+
+  private onLapEvents(events: LapEvent[]) {
+    for (const e of events) {
+      if (e.type === 'lap') this.showToast(`Lap ${e.lap}  ${formatLap(e.lapMs)}${e.best ? '  · best' : ''}`);
+      else if (e.type === 'missed') this.showToast('Checkpoint missed: lap not counted');
+      else if (e.type === 'wrongWay') this.showToast('Wrong way');
+    }
+  }
+
   private showToast(text: string) {
     this.toast.textContent = text;
     this.toast.style.opacity = '1';
@@ -95,6 +112,10 @@ export class Game {
     ]);
     this.car = car;
     this.scene.add(car.model.root);
+    this.lighting.attachHeadlights(car.model.root);
+    this.laps = new LapTracker(circuitGates(layout));
+    this.lapPrev.copy(this.track.spawn.pos);
+    this.setTimeOfDay(new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day');
 
     const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
     this.rig = new CameraRig(this.camera, (o, d, max) => {
@@ -116,7 +137,13 @@ export class Game {
     }
 
     this.world.step(); // initialise scene queries
+    // compile shaders with every car light on: lenses/glows that first appear later would otherwise stall a
+    // frame for ~1 s the first time the player presses L, brakes or indicates
+    this.car.model.setLights({ head: 2, tail: true, brake: true, reverse: true, indL: true, indR: true });
+    this.lighting.setHeadlights(2);
     this.renderer.compile(this.scene, this.camera);
+    this.car.model.setLights(this.lights);
+    this.lighting.setHeadlights(this.lights.head);
     this.renderer.domElement.focus();
     this.exposeDebugHandle();
   }
@@ -154,6 +181,10 @@ export class Game {
     for (const { action, shift } of k.takePresses()) {
       if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
+      else if (action === 'timeOfDay') {
+        this.setTimeOfDay(this.lighting.preset === 'day' ? 'night' : 'day');
+        this.showToast(this.lighting.preset === 'day' ? 'Day' : 'Night');
+      }
       else if (action === 'headlights') this.lights.head = shift ? (this.lights.head === 2 ? 1 : 2) : this.lights.head ? 0 : 1;
       else if (action === 'indicatorLeft') this.indicator = this.indicator === 'left' ? 'off' : 'left';
       else if (action === 'indicatorRight') this.indicator = this.indicator === 'right' ? 'off' : 'right';
@@ -182,6 +213,7 @@ export class Game {
     this.lights.indL = phase && (this.indicator === 'left' || this.indicator === 'hazard');
     this.lights.indR = phase && (this.indicator === 'right' || this.indicator === 'hazard');
     this.car.model.setLights(this.lights);
+    this.lighting.setHeadlights(this.lights.head);
   }
 
   private frame = (now: number) => {
@@ -202,6 +234,10 @@ export class Game {
       this.acc -= STEP;
     }
     this.car.render(this.acc / STEP);
+    // checkpoints / laps (a jump of more than 15 m in one frame is a reset or teleport, not driving)
+    const cp = this.car.renderPos;
+    if (cp.distanceTo(this.lapPrev) < 15) this.onLapEvents(this.laps.update(this.lapPrev.x, this.lapPrev.z, cp.x, cp.z, now));
+    this.lapPrev.copy(cp);
     this.updateLights(dt);
 
     // camera shake: rough ground scales with speed, crashes spike it
@@ -234,7 +270,11 @@ export class Game {
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
     const surface = p.offroadWheels >= 2 ? '<span style="color:#e3b341">OFF-ROAD</span>' : 'road';
-    this.hud.update(dt, p, `${surface} · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`);
+    const L = this.laps;
+    const lap = L.started
+      ? `Lap ${L.lap + 1} ${formatLap(L.current(now))}${L.bestLapMs ? ` · best ${formatLap(L.bestLapMs)}` : ''} · CP ${L.next}/${L.gates.length}`
+      : 'cross the line to start the lap timer';
+    this.hud.update(dt, p, `${surface} · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris<br>${lap}`);
   };
 
   /** Read-only state for automated tests (Playwright). */
@@ -253,10 +293,13 @@ export class Game {
           audioLevel: this.audio.level(),
           decel: this.decel,
           brakeFx: this.audio.brakeLevel,
+          lap: { done: this.laps.lap, next: this.laps.next, gates: this.laps.gates.length, started: this.laps.started, best: this.laps.bestLapMs },
+          time: this.lighting.preset,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       scenery: () => this.track.view?.stats() ?? {},
+      setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
       /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
       teleport: (x: number, z: number, yaw: number) => {
         this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);
