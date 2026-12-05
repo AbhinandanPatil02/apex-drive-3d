@@ -251,6 +251,7 @@ export class Game {
           audioLevel: this.audio.level(),
           decel: this.decel,
           brakeFx: this.audio.brakeLevel,
+          beeps: this.audio.beeps,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),

@@ -8,8 +8,9 @@ import { ENGINE_WORKLET } from './engineWorklet.ts';
  *  - lift-off crackle: pops/bangs when the throttle snaps shut at high RPM
  *  - nitro: rushing hiss while boosting; roof motor whirr
  *  - tyres: band-passed noise squeal tied to slip
- *  - brakes: tyre scrub tied to deceleration, pad hiss, ABS chatter on hard stops, low-speed pad squeal,
- *    and a suspension settle thump when the car stops
+ *  - brakes: tyre SCREECH on hard stops from speed (tonal rubber squeal, pitch falling with speed, random
+ *    wobble), tyre scrub body, pad hiss, exhaust bark on braking downshifts, low-speed pad squeal, settle thump
+ *  - reverse: "ti-ni-ni-ni" reversing chime and reverse-gear whine
  *  - wind: low rumble rising with speed²
  *  - crash thud tied to impact strength, gear-shift blip, indicator tick
  * Browsers only allow audio after a user gesture, so the context starts on the first key/pointer press.
@@ -38,7 +39,12 @@ export class CarAudio {
   private loops: Record<'nitro' | 'tyre' | 'wind' | 'scrub' | 'pad', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
   private squeal?: { osc: OscillatorNode; gain: GainNode };
   private brakeFrom = 0; // speed when the current stop began
-  private absT = 0;
+  private screech?: { oscs: OscillatorNode[]; band: BiquadFilterNode; gain: GainNode; wob: number };
+  private reverse?: { gain: GainNode; osc: OscillatorNode };
+  private chimeT = 0;
+  private chimeNote = 0;
+  /** reversing chime notes played so far (tests) */
+  beeps = 0;
   /** current brake-scrub level, for tests */
   brakeLevel = 0;
   private motor?: { gain: GainNode; osc: OscillatorNode };
@@ -108,6 +114,44 @@ export class CarAudio {
     sq.start();
     vib.start();
     this.squeal = { osc: sq, gain: sqGain };
+
+    // tyre screech: two detuned saws + band-limited noise, band-passed around the squeal pitch
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 2.2;
+    band.frequency.value = 1900;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 650;
+    const scrGain = ctx.createGain();
+    scrGain.gain.value = 0;
+    band.connect(hp).connect(scrGain).connect(this.master);
+    const scrOscs: OscillatorNode[] = [];
+    for (const [type, det, lvl] of [['sawtooth', -9, 0.5], ['sawtooth', 11, 0.4], ['square', 1200, 0.12]] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = 1050;
+      o.detune.value = det;
+      const g = ctx.createGain();
+      g.gain.value = lvl;
+      o.connect(g).connect(band);
+      o.start();
+      scrOscs.push(o);
+    }
+    const rub = this.noiseLoop('bandpass', 1100, 9); // rubber texture, routed into the screech band
+    rub.gain.disconnect();
+    rub.gain.connect(band);
+    rub.gain.gain.value = 0.9;
+    this.screech = { oscs: scrOscs, band, gain: scrGain, wob: 0 };
+
+    // reverse gear whine (straight-cut reverse gears)
+    const ro = ctx.createOscillator();
+    ro.type = 'triangle';
+    const rg = ctx.createGain();
+    rg.gain.value = 0;
+    ro.connect(rg).connect(this.master);
+    ro.start();
+    this.reverse = { gain: rg, osc: ro };
     // electric roof motor: low buzzy whirr
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -214,6 +258,31 @@ export class CarAudio {
     }
   }
 
+  /** Reversing chime note: soft sine with a quick attack and a short ring. */
+  private beep(freq: number) {
+    const ctx = this.ctx!;
+    this.beeps++;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.value = freq;
+    const o2 = ctx.createOscillator();
+    o2.type = 'triangle';
+    o2.frequency.value = freq * 2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.15;
+    o.connect(g).connect(this.master);
+    o2.connect(g2).connect(g);
+    o.start(t);
+    o2.start(t);
+    o.stop(t + 0.15);
+    o2.stop(t + 0.15);
+  }
+
   tick(on: boolean) {
     if (!this.running) return;
     this.burst({ freq: on ? 3200 : 2400, q: 8, level: 0.25, decay: 0.025 });
@@ -224,6 +293,7 @@ export class CarAudio {
     const t = this.ctx.currentTime;
     const tc = 0.04; // parameter smoothing
     const rpmN = Math.min(1.05, Math.max(0, (f.rpm - f.idleRpm) / (f.redlineRpm - f.idleRpm)));
+    const speedAbs = Math.abs(f.speed);
 
     // engine
     const load = f.throttle;
@@ -252,9 +322,34 @@ export class CarAudio {
     if (f.gear !== this.prev.gear && f.gear > 0 && this.prev.gear > 0 && f.gear > this.prev.gear) {
       this.burst({ freq: 260, q: 1.5, level: 0.6, decay: 0.09 });
     }
+    // braking downshift: rev-matched exhaust bark + a short burst of crackle
+    if (f.gear > 0 && this.prev.gear > 0 && f.gear < this.prev.gear && f.braking && speedAbs > 6) {
+      this.burst({ freq: 180, q: 1.2, type: 'lowpass', level: 0.9, decay: 0.16, tone: 75 });
+      this.popTimer = Math.max(this.popTimer, 0.45);
+    }
+
+    // reverse: "ti-ni-ni-ni" chime (one high note then three lower, then a pause) + gear whine
+    const reversing = f.gear < 0;
+    if (reversing) {
+      const notes = [[0, 1760], [0.16, 1320], [0.32, 1320], [0.48, 1320]];
+      const cycle = 1.15;
+      this.chimeT += dt;
+      if (this.chimeT >= cycle) {
+        this.chimeT -= cycle;
+        this.chimeNote = 0;
+      }
+      while (this.chimeNote < notes.length && this.chimeT >= notes[this.chimeNote][0]) {
+        this.beep(notes[this.chimeNote][1]);
+        this.chimeNote++;
+      }
+    } else {
+      this.chimeT = 1.15; // next reverse starts with the high note straight away
+      this.chimeNote = 0;
+    }
+    this.reverse!.gain.gain.setTargetAtTime(reversing ? Math.min(0.05, speedAbs * 0.012) : 0, t, 0.1);
+    this.reverse!.osc.frequency.setTargetAtTime(180 + speedAbs * 95, t, 0.05);
 
     // nitro
-    const speedAbs = Math.abs(f.speed);
     this.loops.nitro.gain.gain.setTargetAtTime(f.boosting ? 0.32 : 0, t, f.boosting ? 0.05 : 0.18);
     if (f.boosting && !this.prev.boosting) this.burst({ freq: 1500, q: 0.6, level: 0.5, decay: 0.35 }); // whoosh
 
@@ -280,12 +375,18 @@ export class CarAudio {
     const braking = f.braking && f.brakeInput > 0.05;
     const dec = Math.min(1.3, f.decel / 10);
     let scrub = braking ? Math.min(0.5, dec ** 1.4 * 0.5) * Math.min(1, speedAbs / 4) : 0;
-    // ABS: hard pedal at speed -> the scrub chatters at ~15 Hz with a low judder
-    if (braking && f.brakeInput > 0.9 && f.decel > 8 && speedAbs > 6) {
-      this.absT += dt;
-      if ((this.absT * 15) % 1 < 0.45) scrub *= 0.3;
-    } else this.absT = 0;
-    this.brakeLevel = scrub;
+    // screech: hard braking from speed -> "eeeeee", pitch sliding down as the car slows, wobbling like rubber
+    const hard = Math.min(1, Math.max(0, (f.decel - 4.5) / 5));
+    const fast = Math.min(1, Math.max(0, (speedAbs - 3) / 14));
+    const scr = braking ? hard * fast : 0;
+    const sc = this.screech!;
+    sc.wob += (Math.random() - 0.5) * dt * 900 - sc.wob * dt * 6; // random-walk pitch wobble
+    const pitch = 820 + Math.min(speedAbs, 45) * 11 + sc.wob;
+    for (const o of sc.oscs) o.frequency.setTargetAtTime(pitch, t, 0.03);
+    sc.band.frequency.setTargetAtTime(pitch * 1.8, t, 0.05);
+    sc.gain.gain.setTargetAtTime(scr * (0.26 + 0.06 * Math.sin(this.chimeT * 23)), t, scr > (this.brakeLevel || 0) ? 0.04 : 0.12);
+    scrub *= 0.7 + 0.3 * (1 - scr); // the scrub body sits under the screech
+    this.brakeLevel = Math.max(scrub, scr * 0.5);
     this.loops.scrub.gain.gain.setTargetAtTime(scrub, t, 0.012);
     this.loops.scrub.filter.frequency.setTargetAtTime(520 + Math.min(speedAbs, 40) * 9, t, 0.05);
     this.loops.pad.gain.gain.setTargetAtTime(braking ? f.brakeInput * Math.min(1, speedAbs / 12) * 0.07 : 0, t, 0.05);
