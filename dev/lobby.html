@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Apex Drive 3D — multiplayer lobby (dev)</title>
+    <style>html,body{margin:0;height:100%;background:#0b0d10}</style>
+  </head>
+  <body>
+    <script type="module">
+      import { Lobby } from '/src/ui/Lobby.ts';
+      const code = new URLSearchParams(location.search).get('room') ?? undefined;
+      Lobby.open(document.body, { code }).then((r) => {
+        window.__lobby = r ? { code: r.client.code, phase: r.client.room.phase, carId: r.pick.carId, paint: r.pick.paint?.color ?? null, players: r.client.room.players.length } : null;
+        document.body.dataset.done = '1';
+      });
+    </script>
+  </body>
+</html>

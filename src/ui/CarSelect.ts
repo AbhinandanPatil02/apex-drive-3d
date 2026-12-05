@@ -18,7 +18,7 @@ interface Swatch {
   paint?: PaintSpec;
 }
 
-const SWATCHES: Swatch[] = [
+export const SWATCHES: Swatch[] = [
   { name: 'Default', css: 'conic-gradient(#222 0 25%, #a2280a 0 50%, #0a1a3c 0 75%, #444 0)' },
   { name: 'Satin black', css: '#141416', paint: { color: 0x0d0d0e, metalness: 0, roughness: 0.5, clearcoat: 0.25 } },
   { name: 'Lava orange', css: '#b8340e', paint: { color: 0xa2280a, metalness: 0.45, roughness: 0.3, clearcoat: 1 } },
@@ -30,6 +30,24 @@ const SWATCHES: Swatch[] = [
 ];
 
 /** Headline numbers for a car card, derived from its physics config (so they never drift from how it drives). */
+/** Paint <-> wire colour (multiplayer sends 0xRRGGBB or null for the car's default). */
+export function paintToColor(p?: PaintSpec): number | null {
+  return p ? p.color : null;
+}
+export function paintFromColor(c: number | null | undefined): PaintSpec | undefined {
+  if (c == null) return undefined;
+  return SWATCHES.find((s) => s.paint?.color === c)?.paint ?? { color: c, metalness: 0.4, roughness: 0.3, clearcoat: 1 };
+}
+
+export interface CarSelectOptions {
+  /** show Back (Escape also goes back); resolves null */
+  back?: boolean;
+  /** label of the confirm button (default "Drive") */
+  confirm?: string;
+  /** hide the Day/Night choice (e.g. picking a car for a multiplayer room) */
+  noTime?: boolean;
+}
+
 export function carStats(c: CarConfig) {
   const kw = Math.max(...c.engine.torqueCurve.map(([rpm, nm]) => (nm * rpm) / 9549));
   return { hp: Math.round(kw * 1.341), top: c.maxSpeedKmh, drive: c.drive, mass: c.mass };
@@ -84,9 +102,9 @@ const css = `
  * Owns its own small WebGL renderer, disposed when the screen closes.
  */
 export class CarSelect {
-  static open(container: HTMLElement, initial: Partial<CarPick> = {}, opts: { back?: boolean } = {}): Promise<CarPick | null> {
+  static open(container: HTMLElement, initial: Partial<CarPick> = {}, opts: CarSelectOptions = {}): Promise<CarPick | null> {
     return new Promise((resolve) => {
-      const cs = new CarSelect(container, initial, opts.back ?? false, (p) => {
+      const cs = new CarSelect(container, initial, opts, (p) => {
         cs.dispose();
         resolve(p);
       });
@@ -115,9 +133,10 @@ export class CarSelect {
   private constructor(
     container: HTMLElement,
     initial: Partial<CarPick>,
-    back: boolean,
+    private opts: CarSelectOptions,
     private done: (p: CarPick | null) => void,
   ) {
+    const back = opts.back ?? false;
     this.canGoBack = back;
     this.carId = initial.carId && CARS[initial.carId] ? initial.carId : CAR_ORDER[0];
     this.time = initial.time ?? 'day';
@@ -202,7 +221,8 @@ export class CarSelect {
 
   private buildUi(back: boolean) {
     const header = document.createElement('header');
-    header.innerHTML = '<h1>Choose your car</h1><span>← → to switch · drag to rotate · Enter to drive</span>';
+    const verb = (this.opts.confirm ?? 'Drive').toLowerCase();
+    header.innerHTML = `<h1>Choose your car</h1><span>← → to switch · drag to rotate · Enter to ${verb}</span>`;
     const side = document.createElement('div');
     side.className = 'side';
     for (const id of CAR_ORDER) {
@@ -255,9 +275,11 @@ export class CarSelect {
     time.appendChild(seg);
     const go = document.createElement('button');
     go.className = 'go';
-    go.textContent = 'Drive';
+    go.textContent = this.opts.confirm ?? 'Drive';
     go.addEventListener('click', () => this.done(this.pick));
-    footer.append(paint, time, go);
+    footer.append(paint);
+    if (!this.opts.noTime) footer.append(time);
+    footer.append(go);
     this.root.append(header, side, footer);
     this.refreshUi();
   }
