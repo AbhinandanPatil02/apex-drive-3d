@@ -21,8 +21,8 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(__file__))
 import common  # noqa: E402
 
-PAINT, GLASS, UNDER, WELL, INTERIOR, HOOD = range(6)
-HOOD_SHUT_S = 6.0  # profile index of the hood shut line (first point above the beltline)
+PAINT, GLASS, UNDER, WELL, INTERIOR, HOOD, SIDEGLASS, ROOF, ROOFGLASS = range(9)
+HOOD_SHUT_S = 7.0  # profile index of the hood shut line (centre panel, clear of the wheel arches)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -139,9 +139,13 @@ def principled(name, base, metallic=0.0, rough=0.5, coat=0.0, coat_rough=0.03, e
 def make_materials(spec):
     P = principled
     return dict(
-        paint=P("MAT_Paint", spec["paint"], metallic=spec.get("paint_metal", 0.55), rough=0.32, coat=1.0,
-                coat_rough=0.03, pearl=spec.get("pearl"),
+        paint=P("MAT_Paint", spec["paint"], metallic=spec.get("paint_metal", 0.55), rough=spec.get("paint_rough", 0.32),
+                coat=spec.get("paint_coat", 1.0), coat_rough=0.03, pearl=spec.get("pearl"),
                 pearl_weight=spec.get("pearl_weight", 0.8)),
+        vent=P("MAT_VentDark", (0.0015, 0.0015, 0.0015), rough=0.95),
+        louvre=P("MAT_Louvre", (0.02, 0.02, 0.022), metallic=0.2, rough=0.55),
+        carbon=P("MAT_Carbon", (0.012, 0.012, 0.013), metallic=0.3, rough=0.35, coat=0.6),
+        softtop=P("MAT_SoftTop", (0.018, 0.018, 0.02), rough=0.92),
         hood_inner=P("MAT_HoodInner", (0.11, 0.11, 0.115), metallic=0.3, rough=0.6),
         engine=P("MAT_Engine", (0.06, 0.06, 0.065), metallic=0.8, rough=0.45),
         glass=P("MAT_Glass", (0.015, 0.02, 0.025), rough=0.04, alpha=0.32),
@@ -154,7 +158,7 @@ def make_materials(spec):
         exhaust=P("MAT_Exhaust", (0.35, 0.35, 0.36), metallic=1.0, rough=0.3),
         tyre=P("MAT_Tyre", (0.018, 0.018, 0.018), rough=0.88),
         rim=P("MAT_Rim", spec.get("rim", (0.62, 0.63, 0.65)), metallic=1.0, rough=0.22),
-        rimdark=P("MAT_RimDark", (0.08, 0.08, 0.085), metallic=1.0, rough=0.5),
+        rimdark=P("MAT_RimDark", spec.get("rimdark", (0.08, 0.08, 0.085)), metallic=1.0, rough=0.5),
         disc=P("MAT_BrakeDisc", (0.32, 0.32, 0.33), metallic=1.0, rough=0.42),
         caliper=P("MAT_Caliper", spec.get("caliper", (0.45, 0.03, 0.02)), rough=0.4),
         mirror=P("MAT_MirrorGlass", (0.9, 0.9, 0.9), metallic=1.0, rough=0.03),
@@ -286,7 +290,9 @@ def build_body(spec, M, col, lod):
     def vinv1(u):
         return pw(u, [0, a0t, c1t, 1], [0, a0b, c1b, 1])
 
-    hood_v0, hood_gap = spec.get("hood", (0.045, 0.012))
+    conv = spec.get("convertible", False)
+    opening_hood = spec.get("hood") is not None   # opt-in: a separate hinged bonnet panel
+    hood_v0, hood_gap = spec.get("hood") or (0.045, 0.012)
     hood_v1 = vinv1(ws0) - hood_gap   # hood ends one cowl strip ahead of the windshield
     knots = sorted({0.0, 1.0, a0b, c1b, vinv1(ws0), vinv1(ws1), vinv1(r0), vinv1(r1), hood_v0, hood_v1,
                     0.006, 0.015, 0.03, 0.06, 0.94, 0.97, 0.985, 0.994})
@@ -327,15 +333,17 @@ def build_body(spec, M, col, lod):
         e = 1e-6
         if s_hi <= 1.0 + e:
             return UNDER
-        if s_lo >= HOOD_SHUT_S - e and v0 >= hood_v0 - e and v1 <= hood_v1 + e:
+        if opening_hood and s_lo >= HOOD_SHUT_S - e and v0 >= hood_v0 - e and v1 <= hood_v1 + e:
             return HOOD
         if s_lo >= band_lo - e and s_hi <= band_hi + e and v0 >= a0b - e and v1 <= c1b + e:
-            return GLASS
+            return SIDEGLASS if conv else GLASS
         u0, u1 = umap(v0, 1.0), umap(v1, 1.0)
         if s_lo >= ws_s - e and u0 >= ws0 - e and u1 <= ws1 + e:
             return GLASS
         if s_lo >= rear_s - e and u0 >= r0 - e and u1 <= r1 + e:
-            return GLASS
+            return ROOFGLASS if conv else GLASS
+        if conv and s_lo >= band_hi - e and u0 >= ws1 - e and u1 <= r1 + e:
+            return ROOF  # everything above the side windows from the windshield header to the rear-window base
         return PAINT
 
     for i in range(len(rows) - 1):
@@ -358,7 +366,8 @@ def build_body(spec, M, col, lod):
                 e.smooth = False
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    body = obj_from_bm("Body", bm, [M["paint"], M["glass"], M["under"], M["well"], M["interior"], M["paint"]], col)
+    body = obj_from_bm("Body", bm, [M["paint"], M["glass"], M["under"], M["well"], M["interior"], M["paint"],
+                                    M["glass"], M["softtop"], M["glass"]], col)
     common.step(f"body shell: {len(vs)} stations x {R} ring verts")
 
     # wheel arches (boolean cutters only on the outside of the body)
@@ -395,7 +404,8 @@ def build_body(spec, M, col, lod):
     bm.free()
     glass = obj_from_bm("Glass", bmg, [M["glass"]], col)
     common.step("glass separated")
-    hood = build_hood(body, M, col)
+    hood = build_hood(body, M, col) if opening_hood else None
+    extra = build_soft_top(body, M, col, lod) if conv else []
 
     if lod == 0:  # inner skin = cabin trim, door cards, floor, headliner
         sol = body.modifiers.new("Skin", "SOLIDIFY")
@@ -409,7 +419,61 @@ def build_body(spec, M, col, lod):
         for p in body.data.polygons:
             if p.material_index > INTERIOR:
                 p.material_index = INTERIOR
-    return body, glass, hood
+    return body, glass, hood, extra
+
+
+def take_faces(body, indices):
+    """Remove faces with the given material indices from the body; return them as a new bmesh."""
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    out = bm.copy()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in indices], context="FACES")
+    bmesh.ops.delete(out, geom=[f for f in out.faces if f.material_index not in indices], context="FACES")
+    bm.to_mesh(body.data)
+    bm.free()
+    return out
+
+
+def build_soft_top(body, M, col, lod):
+    """Convertible: 'Roof' (fabric soft top + rear window, origin on its rear hinge at the deck, so three.js
+    folds it back by rotating about local X) and 'SideGlass' (drops straight down into the doors)."""
+    bms = take_faces(body, {SIDEGLASS})
+    for f in bms.faces:
+        f.material_index = 0
+    side = obj_from_bm("SideGlass", bms, [M["glass"]], col)
+
+    bmr = take_faces(body, {ROOF, ROOFGLASS})
+    ymax = max(v.co.y for v in bmr.verts)
+    rear = [v.co.z for v in bmr.verts if v.co.y > ymax - 0.02]
+    hinge = Vector((0.0, ymax, sum(rear) / len(rear)))
+    bmesh.ops.translate(bmr, vec=-hinge, verts=bmr.verts)
+    bmw = bmr.copy()  # rear window, kept single-sided (no headliner behind it)
+    bmesh.ops.delete(bmr, geom=[f for f in bmr.faces if f.material_index != ROOF], context="FACES")
+    bmesh.ops.delete(bmw, geom=[f for f in bmw.faces if f.material_index != ROOFGLASS], context="FACES")
+    for f in bmr.faces:
+        f.material_index = 0
+    roof = obj_from_bm("Roof", bmr, [M["softtop"], M["glass"], M["interior"]], col, hinge)
+    sol = roof.modifiers.new("Fabric", "SOLIDIFY")  # fabric thickness + headliner underneath
+    sol.thickness = 0.02
+    sol.offset = -1.0
+    sol.use_rim = True
+    sol.use_even_offset = True
+    sol.material_offset = 2
+    sol.material_offset_rim = 2
+    apply_modifiers(roof)
+    for f in bmw.faces:
+        f.material_index = 1
+    me = bpy.data.meshes.new("tmp_rearglass")
+    bmw.to_mesh(me)
+    bmw.free()
+    bm = bmesh.new()
+    bm.from_mesh(roof.data)
+    bm.from_mesh(me)
+    bm.to_mesh(roof.data)
+    bm.free()
+    bpy.data.meshes.remove(me)
+    common.step(f"soft top separated (hinge y={hinge.y:.2f}, z={hinge.z:.2f}) + drop-down side glass")
+    return [roof, side]
 
 
 def build_hood(body, M, col):
@@ -468,9 +532,20 @@ def build_engine_bay(hood, M, col):
 
 
 # ----------------------------------------------------------------------------- lights & trim decals
-def patch(name, spec, body, parts, mat, col, sign):
-    """Lens/decal patches projected along Y onto the body. parts = [(x0, x1, zb0, zb1, zt0, zt1, round)]"""
+def patch(name, spec, body, parts, mat, col, sign, axis="Y", offset=0.004):
+    """Lens/decal/vent patches projected onto the body along an axis.
+    parts = [(a0, a1, bb0, bb1, bt0, bt1, round)]: a runs along the patch, b across it (bottom -> top).
+      axis Y (front/back faces): a = x, b = z      axis X (sides): a = y, b = z      axis Z (top): a = x, b = y"""
     L = spec["L"]
+    far = {"Y": L / 2 + 0.3, "X": 1.6, "Z": 2.5}[axis]
+
+    def place(a, b):
+        if axis == "Y":
+            return (a, sign * far, b)
+        if axis == "X":
+            return (sign * far, a, b)
+        return (a, b, far)
+
     bm = bmesh.new()
     nx, ny = 16, 3
     for (x0, x1, zb0, zb1, zt0, zt1, q) in parts:
@@ -481,7 +556,7 @@ def patch(name, spec, body, parts, mat, col, sign):
             e = 1.0 if d >= q else max(0.3, math.sqrt(max(0.0, 1 - ((q - d) / q) ** 2)))
             zb, zt = lerp(zb0, zb1, t), lerp(zt0, zt1, t)
             mid, half = (zb + zt) / 2, (zt - zb) / 2 * e
-            grid.append([bm.verts.new((lerp(x0, x1, t), sign * (L / 2 + 0.3), mid - half + 2 * half * j / ny))
+            grid.append([bm.verts.new(place(lerp(x0, x1, t), mid - half + 2 * half * j / ny))
                          for j in range(ny + 1)])
         new = []
         for i in range(nx):
@@ -490,22 +565,50 @@ def patch(name, spec, body, parts, mat, col, sign):
                 f.smooth = True
                 new.append(f)
         bm.normal_update()
-        if new[0].normal.y * sign < 0:
+        k = "XYZ".index(axis)
+        if new[0].normal[k] * (sign if axis != "Z" else 1) < 0:
             bmesh.ops.reverse_faces(bm, faces=new)
     ob = obj_from_bm(name, bm, [mat], col)
     sw = ob.modifiers.new("Project", "SHRINKWRAP")
     sw.target = body
     sw.wrap_method = "PROJECT"
-    sw.use_project_x = sw.use_project_z = False
-    sw.use_project_y = True
+    sw.use_project_x, sw.use_project_y, sw.use_project_z = (axis == "X", axis == "Y", axis == "Z")
     sw.use_negative_direction = True
     sw.use_positive_direction = True
-    sw.offset = 0.004
+    sw.offset = offset
     apply_modifiers(ob)
-    stray = [v for v in ob.data.vertices if abs(v.co.y) > L / 2 + 0.06]
+    k = "XYZ".index(axis)
+    stray = [v for v in ob.data.vertices if abs(v.co[k]) > far - 0.05]
     if stray:
         print(f"[apex] WARNING {name}: {len(stray)} verts missed the body")
     return ob
+
+
+def build_vents(spec, M, body, col):
+    """Air vents: a deep-black opening with glossy louvre slats on top. spec["vents"] =
+    [(axis, mirror_x, (a0, a1, b0, b1), slats, round)]; a/b as in patch(); slats run along a."""
+    out = []
+    for n, (axis, mirror, (a0, a1, b0, b1), slats, q) in enumerate(spec.get("vents", [])):
+        sides = (1, -1) if mirror else (1,)
+        for sx in sides:
+            if axis == "X":   # side vent: a = y, b = z, projected from the car's side sx
+                rect, sign = (a0, a1, b0, b0, b1, b1, q), sx
+            else:             # top vent: a = x, b = y (mirrored across the centreline)
+                rect, sign = (sx * a0, sx * a1, b0, b0, b1, b1, q), -1
+            tag = f"Vent{n}{'L' if sx > 0 else 'R'}"
+            out.append(patch(tag, spec, body, [rect], M["vent"], col, sign, axis=axis, offset=0.003))
+            strips = []
+            for k in range(slats):  # louvres: thin strips across the opening, standing slightly proud
+                c0 = lerp(b0, b1, (k + 0.3) / slats)
+                c1 = lerp(b0, b1, (k + 0.7) / slats)
+                strips.append((rect[0] + (rect[1] - rect[0]) * 0.04, rect[1] - (rect[1] - rect[0]) * 0.04,
+                               c0, c0, c1, c1, 0.05))
+            if strips:
+                out.append(patch(tag + "_Louvre", spec, body, strips, M["louvre"], col, sign, axis=axis,
+                                 offset=0.008))
+    if out:
+        common.step(f"{len(out)} vent / louvre patches")
+    return out
 
 
 def build_lights_and_trim(spec, M, body, col, hood=None):
@@ -543,6 +646,7 @@ def build_lights_and_trim(spec, M, body, col, hood=None):
     grille = patch("Grille", spec, body, spec["grille"], M["grille"], col, -1)
     diff = patch("Diffuser", spec, body, spec["diffuser"], M["grille"], col, 1)
     out += [grille, diff]
+    out += build_vents(spec, M, body, col)
     if target.name == "ProjTarget":
         bpy.data.objects.remove(target)
     common.step("lights, grille and diffuser projected onto body")
@@ -655,22 +759,50 @@ def build_interior(spec, M, col):
     return [interior, sw, mirrors, exhaust]
 
 
+def build_aero(spec, M, col):
+    """Racing aero in carbon: front splitter blade, side skirts and a rear wing on two struts (all optional)."""
+    bm = bmesh.new()
+    L = spec["L"]
+    if "splitter" in spec:
+        w, depth, z = spec["splitter"]
+        box(bm, Vector((0, -L / 2 + depth / 2 + 0.02, z)), (w, depth, 0.022), 0, bevel=0.006)
+        for sx in (1, -1):  # end plates
+            box(bm, Vector((sx * (w / 2 - 0.01), -L / 2 + 0.14, z + 0.035)), (0.012, 0.20, 0.07), 0, bevel=0.003)
+    if "skirts" in spec:
+        x, z, y0, y1 = spec["skirts"]
+        for sx in (1, -1):
+            box(bm, Vector((sx * x, (y0 + y1) / 2, z)), (0.05, y1 - y0, 0.06), 0, bevel=0.01)
+    if "wing" in spec:
+        span, chord, y, z, strut_z = spec["wing"]
+        rot = Matrix.Rotation(math.radians(-8), 4, "X")  # angle of attack
+        box(bm, Vector((0, y, z)), (span, chord, 0.025), 0, rot=rot, bevel=0.008)
+        for sx in (1, -1):
+            box(bm, Vector((sx * span / 2, y, z - 0.02)), (0.012, chord + 0.04, 0.10), 0, bevel=0.003)  # end plates
+            box(bm, Vector((sx * span * 0.28, y + 0.02, (z + strut_z) / 2)), (0.025, 0.10, z - strut_z), 0)
+    if not bm.verts:
+        bm.free()
+        return []
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return [obj_from_bm("Aero", bm, [M["carbon"]], col)]
+
+
 # ----------------------------------------------------------------------------- assembly / export / preview
 def build_car(spec, lod):
     common.reset_scene()
     M = make_materials(spec)
     col = common.collection(f"COL_{spec['name'].title()}_LOD{lod}")
     common.step(f"building {spec['name']} LOD{lod}")
-    body, glass, hood = build_body(spec, M, col, lod)
-    objs = [body, glass, hood]
+    body, glass, hood, extra = build_body(spec, M, col, lod)
+    objs = [body, glass] + ([hood] if hood else []) + extra
     objs += build_lights_and_trim(spec, M, body, col, hood)
-    if lod == 0:
+    if lod == 0 and hood:
         objs.append(build_engine_bay(hood, M, col))
     tw = spec["track"] / 2
     for nm, x, y in (("FL", tw, spec["axle_f"]), ("FR", -tw, spec["axle_f"]),
                      ("RL", tw, spec["axle_r"]), ("RR", -tw, spec["axle_r"])):
         objs += build_wheel(spec, M, col, f"Wheel_{nm}", (x, y, spec["tyre_r"]), 1 if x > 0 else -1, lod)
     common.step("wheels, tyres, rims, brakes")
+    objs += build_aero(spec, M, col)
     if lod == 0:
         objs += build_interior(spec, M, col)
         common.step("interior, steering wheel, mirrors")

@@ -1,13 +1,15 @@
+import { ENGINE_WORKLET } from './engineWorklet.ts';
+
 /**
  * Procedural car audio (Web Audio API, no sample files): everything is synthesised, so it is original
  * and costs no downloads.
- *  - engine: V8-style firing tone (4 pulses per rev) from detuned saws + sub + rasp, through soft clipping
- *    and a throttle-opened low-pass; follows RPM and load
+ *  - engine: cross-plane V8 model in an AudioWorklet (engineWorklet.ts): per-cylinder pulses into left/right
+ *    exhaust banks (stereo), with a sub-bass layer; then a bass shelf and a throttle-opened low-pass. Rev limiter stutter.
  *  - lift-off crackle: pops/bangs when the throttle snaps shut at high RPM
- *  - nitro: rushing hiss + whine while boosting
+ *  - nitro: rushing hiss while boosting; roof motor whirr
  *  - tyres: band-passed noise squeal tied to slip
  *  - wind: low rumble rising with speed²
- *  - crash thud tied to impact strength, gear-shift blip, hood open/close clunk, indicator tick
+ *  - crash thud tied to impact strength, gear-shift blip, indicator tick
  * Browsers only allow audio after a user gesture, so the context starts on the first key/pointer press.
  */
 export interface AudioFrame {
@@ -21,17 +23,19 @@ export interface AudioFrame {
   crash: number; // 0..1, jumps on impact then decays
   gear: number;
   braking: boolean;
+  roofMoving: boolean;
 }
 
 export class CarAudio {
   private ctx?: AudioContext;
   private master!: GainNode;
   private noise!: AudioBuffer;
-  private engine: { oscs: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode } | null = null;
+  private engine: { node: AudioWorkletNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
   private loops: Record<'nitro' | 'tyre' | 'wind', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
-  private nitroWhine?: OscillatorNode;
-  private nitroWhineGain?: GainNode;
-  private prev = { throttle: 0, crash: 0, gear: 1, boosting: false };
+  private motor?: { gain: GainNode; osc: OscillatorNode };
+  private analyser?: AnalyserNode;
+  private prev = { throttle: 0, crash: 0, gear: 1, boosting: false, roofMoving: false };
+  private limiterT = 0;
   private popTimer = 0;
   muted = false;
   volume = 0.8;
@@ -63,25 +67,43 @@ export class CarAudio {
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(comp).connect(ctx.destination);
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    comp.connect(this.analyser);
 
     // 2 s of white noise, shared by every noise source
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
-    this.buildEngine();
+    void this.buildEngine();
     this.loops = {
       nitro: this.noiseLoop('bandpass', 2400, 0.7),
       tyre: this.noiseLoop('bandpass', 1050, 7),
       wind: this.noiseLoop('lowpass', 420, 0.5),
     };
-    // nitro turbine whine
-    this.nitroWhine = ctx.createOscillator();
-    this.nitroWhine.type = 'sine';
-    this.nitroWhineGain = ctx.createGain();
-    this.nitroWhineGain.gain.value = 0;
-    this.nitroWhine.connect(this.nitroWhineGain).connect(this.master);
-    this.nitroWhine.start();
+    // electric roof motor: low buzzy whirr
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 92;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
+    const mg = ctx.createGain();
+    mg.gain.value = 0;
+    osc.connect(lp).connect(mg).connect(this.master);
+    osc.start();
+    this.motor = { gain: mg, osc };
+  }
+
+  /** Output level 0..1 (RMS of the final mix); used by tests to check the engine is audible. */
+  level() {
+    if (!this.analyser) return 0;
+    const buf = new Float32Array(this.analyser.fftSize);
+    this.analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return Math.sqrt(sum / buf.length);
   }
 
   setMuted(m: boolean) {
@@ -89,41 +111,33 @@ export class CarAudio {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : this.volume, this.ctx.currentTime, 0.05);
   }
 
-  private buildEngine() {
+  private async buildEngine() {
     const ctx = this.ctx!;
-    const shaper = ctx.createWaveShaper();
-    const curve = new Float32Array(1024);
-    for (let i = 0; i < curve.length; i++) {
-      const x = (i / (curve.length - 1)) * 2 - 1;
-      curve[i] = Math.tanh(x * 2.6); // soft clip = gritty exhaust harmonics
+    const url = URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: 'application/javascript' }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+    } finally {
+      URL.revokeObjectURL(url);
     }
-    shaper.curve = curve;
+    const node = new AudioWorkletNode(ctx, 'apex-engine', { numberOfInputs: 0, outputChannelCount: [2] });
+    // bass: low shelf for the chest rumble, slight body bump, then a throttle-opened low-pass for brightness
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'lowshelf';
+    shelf.frequency.value = 130;
+    shelf.gain.value = 9;
+    const body = ctx.createBiquadFilter();
+    body.type = 'peaking';
+    body.frequency.value = 240;
+    body.Q.value = 0.9;
+    body.gain.value = 3;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 1.4;
+    filter.Q.value = 0.6;
+    filter.frequency.value = 900;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    const mix = ctx.createGain();
-    mix.gain.value = 0.35;
-    mix.connect(shaper).connect(filter).connect(gain).connect(this.master);
-
-    // [type, frequency multiple of firing freq, level, detune cents]
-    const voices: [OscillatorType, number, number, number][] = [
-      ['sawtooth', 1, 0.9, -6], ['sawtooth', 1, 0.7, 7], ['square', 0.5, 0.55, 0], ['sawtooth', 2, 0.25, 3], ['triangle', 0.25, 0.6, 0],
-    ];
-    const oscs: OscillatorNode[] = [];
-    for (const [type, mult, level, detune] of voices) {
-      const o = ctx.createOscillator();
-      o.type = type;
-      o.detune.value = detune;
-      (o as OscillatorNode & { mult: number }).mult = mult;
-      const g = ctx.createGain();
-      g.gain.value = level;
-      o.connect(g).connect(mix);
-      o.start();
-      oscs.push(o);
-    }
-    this.engine = { oscs, filter, gain };
+    node.connect(shelf).connect(body).connect(filter).connect(gain).connect(this.master);
+    this.engine = { node, filter, gain };
   }
 
   private noiseLoop(type: BiquadFilterType, freq: number, q: number) {
@@ -174,16 +188,6 @@ export class CarAudio {
     }
   }
 
-  hoodSound(opening: boolean) {
-    if (!this.running) return;
-    if (opening) {
-      this.burst({ freq: 900, q: 3, level: 0.25, decay: 0.08 }); // latch release
-      this.burst({ freq: 300, q: 1, level: 0.12, decay: 0.5, delay: 0.1 }); // gas-strut sigh
-    } else {
-      this.burst({ freq: 180, q: 0.8, type: 'lowpass', level: 0.9, decay: 0.25, tone: 90, delay: 0.62 }); // slam
-    }
-  }
-
   tick(on: boolean) {
     if (!this.running) return;
     this.burst({ freq: on ? 3200 : 2400, q: 8, level: 0.25, decay: 0.025 });
@@ -194,16 +198,20 @@ export class CarAudio {
     const t = this.ctx.currentTime;
     const tc = 0.04; // parameter smoothing
     const rpmN = Math.min(1.05, Math.max(0, (f.rpm - f.idleRpm) / (f.redlineRpm - f.idleRpm)));
-    const fire = (f.rpm / 60) * 4; // 4 firing pulses per revolution (V8)
 
     // engine
-    for (const o of this.engine.oscs) {
-      const mult = (o as OscillatorNode & { mult: number }).mult;
-      o.frequency.setTargetAtTime(fire * mult, t, 0.02);
-    }
     const load = f.throttle;
-    this.engine.filter.frequency.setTargetAtTime(380 + rpmN * 1800 + load * 2600, t, tc);
-    this.engine.gain.gain.setTargetAtTime(0.16 + rpmN * 0.16 + load * 0.22, t, tc);
+    const pr = this.engine.node.parameters;
+    pr.get('rpm')!.setTargetAtTime(f.rpm, t, 0.015);
+    pr.get('load')!.setTargetAtTime(load, t, 0.03);
+    this.engine.filter.frequency.setTargetAtTime(650 + rpmN * 2100 + load * 2300, t, tc);
+    // rev limiter: when bouncing off the limiter under load the ignition cuts in and out (~16 Hz)
+    let level = 0.42 + rpmN * 0.18 + load * 0.3;
+    if (rpmN >= 0.985 && load > 0.5) {
+      this.limiterT += dt;
+      if ((this.limiterT * 16) % 1 < 0.45) level *= 0.35;
+    } else this.limiterT = 0;
+    this.engine.gain.gain.setTargetAtTime(level, t, 0.012);
 
     // lift-off crackle: throttle snapped shut at high revs -> a burst of pops over ~0.8 s
     if (this.prev.throttle > 0.6 && f.throttle < 0.15 && rpmN > 0.45) this.popTimer = 0.5 + rpmN * 0.5;
@@ -222,8 +230,6 @@ export class CarAudio {
     // nitro
     const speedAbs = Math.abs(f.speed);
     this.loops.nitro.gain.gain.setTargetAtTime(f.boosting ? 0.32 : 0, t, f.boosting ? 0.05 : 0.18);
-    this.nitroWhine!.frequency.setTargetAtTime(1400 + speedAbs * 25, t, 0.1);
-    this.nitroWhineGain!.gain.setTargetAtTime(f.boosting ? 0.035 : 0, t, 0.1);
     if (f.boosting && !this.prev.boosting) this.burst({ freq: 1500, q: 0.6, level: 0.5, decay: 0.35 }); // whoosh
 
     // tyres: squeal needs slip and some speed
@@ -244,6 +250,13 @@ export class CarAudio {
       this.burst({ freq: 2200, q: 0.8, level: 0.15 + s * 0.35, decay: 0.2 + s * 0.3 }); // metal scrape/crunch
     }
 
-    this.prev = { throttle: f.throttle, crash: f.crash, gear: f.gear, boosting: f.boosting };
+    // roof motor + latch click when it stops
+    if (this.motor) {
+      this.motor.gain.gain.setTargetAtTime(f.roofMoving ? 0.07 : 0, t, 0.05);
+      this.motor.osc.frequency.setTargetAtTime(f.roofMoving ? 92 + Math.random() * 6 : 80, t, 0.1);
+      if (this.prev.roofMoving && !f.roofMoving) this.burst({ freq: 1400, q: 4, level: 0.35, decay: 0.05 });
+    }
+
+    this.prev = { throttle: f.throttle, crash: f.crash, gear: f.gear, boosting: f.boosting, roofMoving: f.roofMoving };
   }
 }

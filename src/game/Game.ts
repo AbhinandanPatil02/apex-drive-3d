@@ -155,10 +155,9 @@ export class Game {
       else if (action === 'indicatorLeft') this.indicator = this.indicator === 'left' ? 'off' : 'left';
       else if (action === 'indicatorRight') this.indicator = this.indicator === 'right' ? 'off' : 'right';
       else if (action === 'hazards') this.indicator = this.indicator === 'hazard' ? 'off' : 'hazard';
-      else if (action === 'hood') {
-        const open = this.car.model.toggleHood();
-        this.audio.hoodSound(open);
-        this.showToast(open ? 'Hood open' : 'Hood closed');
+      else if (action === 'roof' && this.car.model.hasRoof) {
+        const open = this.car.model.toggleRoof();
+        this.showToast(open ? 'Roof opening' : 'Roof closing');
       } else if (action === 'mute') {
         this.audio.setMuted(!this.audio.muted);
         this.showToast(this.audio.muted ? 'Sound off' : 'Sound on');
@@ -208,10 +207,11 @@ export class Game {
     this.rig.shake = Math.max(this.shake, p.boosting ? 0.08 : 0);
     this.rig.boost = p.boosting ? 1 : 0;
     this.car.model.setBoost(p.boosting, dt);
-    this.car.model.updateHood(dt);
+    this.car.model.updateRoof(dt);
     this.audio.update(dt, {
       rpm: p.rpm, idleRpm: this.carCfg.engine.idleRpm, redlineRpm: this.carCfg.engine.redlineRpm,
       throttle: p.throttleOut, speed: p.speed, slip: p.slip, boosting: p.boosting, crash: p.crash, gear: p.gear, braking: p.braking,
+      roofMoving: this.car.model.roofMoving,
     });
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
@@ -240,14 +240,23 @@ export class Game {
           speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, pos: [t.x, t.y, t.z], steer: p.steerAngle,
           lights: { ...this.lights }, camera: this.rig.mode, boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels, crash: p.crash,
           camPos: this.camera.position.toArray(),
-          hood: this.car.model.hoodOpen,
+          roof: this.car.model.roofOpen,
           audio: this.audio.running,
+          audioLevel: this.audio.level(),
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
       teleport: (x: number, z: number, yaw: number) => {
-        this.car.reset(new THREE.Vector3(x, 0.6, z), yaw);
+        this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);
+        this.rig.snap();
+      },
+      /** test helper: place the car on road `road` at fraction t (0..1), facing the travel direction */
+      toRoad: (road: number, t: number) => {
+        const r = this.track.layout.roads[road];
+        const i = r.sampleAtT(t);
+        const p = r.samples[i];
+        this.car.reset(new THREE.Vector3(p.x, p.y + 0.6, p.z), r.heading(i));
         this.rig.snap();
       },
       /** test helper: put the car on the road aimed at a guardrail ~35 m ahead at ~25 degrees */
@@ -261,7 +270,7 @@ export class Game {
         const target = p.clone().addScaledVector(left, rail.side * 9);
         const start = p.clone().addScaledVector(tan, -30).addScaledVector(left, -rail.side * 3);
         const dir = target.clone().sub(start);
-        this.car.reset(new THREE.Vector3(start.x, 0.6, start.z), Math.atan2(dir.x, dir.z));
+        this.car.reset(new THREE.Vector3(start.x, L.heightAt(start.x, start.z) + 0.6, start.z), Math.atan2(dir.x, dir.z));
         this.rig.snap();
       },
     };

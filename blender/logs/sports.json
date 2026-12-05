@@ -1,10 +1,11 @@
 {
   "lod1": {
-    "triangles": 9838,
+    "triangles": 14030,
     "objects": {
-      "Body": 4438,
-      "Glass": 356,
-      "Hood": 724,
+      "Body": 4262,
+      "Glass": 112,
+      "Roof": 1216,
+      "SideGlass": 160,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
@@ -15,8 +16,20 @@
       "Light_Ind_RL": 96,
       "Light_Ind_RR": 96,
       "Light_Reverse": 192,
-      "Grille": 96,
+      "Grille": 288,
       "Diffuser": 96,
+      "Vent0L": 96,
+      "Vent0L_Louvre": 480,
+      "Vent0R": 96,
+      "Vent0R_Louvre": 480,
+      "Vent1L": 96,
+      "Vent1L_Louvre": 288,
+      "Vent1R": 96,
+      "Vent1R_Louvre": 288,
+      "Vent2L": 96,
+      "Vent2L_Louvre": 384,
+      "Vent2R": 96,
+      "Vent2R_Louvre": 384,
       "Wheel_FL": 756,
       "Caliper_FL": 12,
       "Wheel_FR": 756,
@@ -24,15 +37,17 @@
       "Wheel_RL": 756,
       "Caliper_RL": 12,
       "Wheel_RR": 756,
-      "Caliper_RR": 12
+      "Caliper_RR": 12,
+      "Aero": 888
     }
   },
   "lod0": {
-    "triangles": 42120,
+    "triangles": 45276,
     "objects": {
-      "Body": 24208,
-      "Glass": 1332,
-      "Hood": 2124,
+      "Body": 23036,
+      "Glass": 360,
+      "Roof": 3416,
+      "SideGlass": 672,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
@@ -43,9 +58,20 @@
       "Light_Ind_RL": 96,
       "Light_Ind_RR": 96,
       "Light_Reverse": 192,
-      "Grille": 96,
+      "Grille": 288,
       "Diffuser": 96,
-      "EngineBay": 624,
+      "Vent0L": 96,
+      "Vent0L_Louvre": 480,
+      "Vent0R": 96,
+      "Vent0R_Louvre": 480,
+      "Vent1L": 96,
+      "Vent1L_Louvre": 288,
+      "Vent1R": 96,
+      "Vent1R_Louvre": 288,
+      "Vent2L": 96,
+      "Vent2L_Louvre": 384,
+      "Vent2R": 96,
+      "Vent2R_Louvre": 384,
       "Wheel_FL": 2352,
       "Caliper_FL": 108,
       "Wheel_FR": 2352,
@@ -54,6 +80,7 @@
       "Caliper_RL": 108,
       "Wheel_RR": 2352,
       "Caliper_RR": 108,
+      "Aero": 888,
       "Interior": 1016,
       "SteeringWheel": 608,
       "Mirrors": 816,
@@ -63,12 +90,12 @@
   "dimensions_m": [
     1.934,
     4.5,
-    1.095
+    0.99
   ],
   "previews": [
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_front34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
   ],
-  "seconds": 4.8
+  "seconds": 5.7
 }
