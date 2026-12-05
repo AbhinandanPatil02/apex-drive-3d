@@ -38,7 +38,7 @@ export function carStats(c: CarConfig) {
 const BLURB: Record<string, string> = {
   sports: 'Front-engine GT. Balanced, playful rear-drive handling and a convertible roof.',
   supercar: 'Mid-engine, all-wheel drive. The most power, grip and downforce.',
-  sedan: 'Four-door saloon. Softer suspension, front-wheel drive, forgiving.',
+  sedan: 'Performance four-door. Low fastback, wide stance, front-wheel drive, forgiving.',
 };
 
 const css = `

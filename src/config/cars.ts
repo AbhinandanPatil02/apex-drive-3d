@@ -168,9 +168,9 @@ export const SEDAN: CarConfig = {
   inertia: [3000, 3300, 640],
   colliders: [
     { half: [0.88, 0.30, 2.38], offset: [0, 0.50, 0] },
-    { half: [0.70, 0.22, 1.1], offset: [0, 1.20, -0.24] },
+    { half: [0.66, 0.18, 1.1], offset: [0, 1.15, -0.24] },
   ],
-  wheel: { radius: 0.33, track: 1.58, axleFront: 1.475, axleRear: -1.375, connectionY: 0.58 },
+  wheel: { radius: 0.345, track: 1.62, axleFront: 1.525, axleRear: -1.355, connectionY: 0.58 },
   suspension: { ...SPORTS.suspension, restLength: 0.32, stiffness: 24, compression: 2.8, relaxation: 3.6, maxTravel: 0.25, antiRollFront: 18000, antiRollRear: 12000 },
   tyres: { ...SPORTS.tyres, gripFront: 1.25, gripRear: 1.28 },
   engine: {
@@ -184,7 +184,7 @@ export const SEDAN: CarConfig = {
   brakes: { maxForce: 20000, frontBias: 0.66, handbrakeForce: 5000 },
   aero: { dragArea: 0.62, downforce: 0.2 },
   maxSpeedKmh: 228,
-  cameras: { cockpit: [0.38, 1.22, -0.1], hood: [0, 1.18, 0.6] },
+  cameras: { cockpit: [0.38, 1.14, -0.05], hood: [0, 1.08, 0.6] },
   paint: { color: 0x0a1a3c, metalness: 0.6, roughness: 0.3, clearcoat: 1 },
 };
 

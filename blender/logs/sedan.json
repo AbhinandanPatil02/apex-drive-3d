@@ -1,9 +1,9 @@
 {
   "lod1": {
-    "triangles": 10440,
+    "triangles": 10928,
     "objects": {
-      "Body": 5152,
-      "Glass": 392,
+      "Body": 5032,
+      "Glass": 460,
       "ArchLips": 480,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
@@ -24,14 +24,15 @@
       "Wheel_RL": 756,
       "Caliper_RL": 12,
       "Wheel_RR": 756,
-      "Caliper_RR": 12
+      "Caliper_RR": 12,
+      "Aero": 540
     }
   },
   "lod0": {
-    "triangles": 46296,
+    "triangles": 45732,
     "objects": {
-      "Body": 30088,
-      "Glass": 1472,
+      "Body": 28668,
+      "Glass": 1636,
       "ArchLips": 960,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
@@ -53,21 +54,22 @@
       "Caliper_RL": 108,
       "Wheel_RR": 2352,
       "Caliper_RR": 108,
+      "Aero": 540,
       "Interior": 1016,
       "SteeringWheel": 608,
       "Mirrors": 816,
-      "Exhaust": 152
+      "Exhaust": 304
     }
   },
   "dimensions_m": [
-    1.844,
+    1.981,
     4.9,
-    1.285
+    1.225
   ],
   "previews": [
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sedan_front34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sedan_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sedan_side.png"
   ],
-  "seconds": 6.4
+  "seconds": 6.9
 }
