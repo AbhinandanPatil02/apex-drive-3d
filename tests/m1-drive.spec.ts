@@ -10,7 +10,7 @@ test('M1: scene loads, car drives with the keyboard, console stays clean', async
   });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.waitForFunction(() => (window as unknown as { __apex?: { ready: boolean } }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.waitForTimeout(2500); // textures stream in, car settles
   await page.screenshot({ path: 'test-results/m1-01-spawn.png' });

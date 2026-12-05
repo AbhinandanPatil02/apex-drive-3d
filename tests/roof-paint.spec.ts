@@ -12,7 +12,7 @@ test('Convertible roof opens/closes with B, paint renders, audio runs while driv
   });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.waitForFunction(() => (window as unknown as { __apex?: { ready: boolean } }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.waitForTimeout(2500);
   await page.locator('canvas').click();

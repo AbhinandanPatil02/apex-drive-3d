@@ -24,7 +24,7 @@ test('M3 checkpoints: lap timer starts on the line, gates count in order', async
     if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`);
   });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.waitForTimeout(1500);
   await page.locator('canvas').click();

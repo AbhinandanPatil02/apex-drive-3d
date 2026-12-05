@@ -17,7 +17,7 @@ function watchConsole(page: Page) {
 
 test('M4 HUD: speed, gear, rpm, lap box, minimap, light icons', async ({ page }) => {
   const problems = watchConsole(page);
-  await page.goto('/');
+  await page.goto('/?drive');
   await ready(page);
   await page.waitForTimeout(1500);
   await page.locator('canvas').click();
@@ -45,7 +45,7 @@ test('M4 HUD: speed, gear, rpm, lap box, minimap, light icons', async ({ page })
 
 test('M4 pause menu: Esc / button, freezes the car, restart, settings persist, key rebinding', async ({ page }) => {
   const problems = watchConsole(page);
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await ready(page);

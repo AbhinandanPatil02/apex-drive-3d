@@ -63,8 +63,12 @@ export class PauseMenu {
   readonly root = document.createElement('div');
   private waiting: { action: Action; slot: number; el: HTMLElement } | null = null;
   isOpen = false;
+  /** standalone = the main menu's Settings screen: no Game tab, no in-game camera view, a Close button */
+  private standalone: boolean;
 
-  constructor(parent: HTMLElement, private settings: Settings, private bindings: Record<Action, string[]>, private hooks: PauseMenuHooks) {
+  constructor(parent: HTMLElement, private settings: Settings, private bindings: Record<Action, string[]>, private hooks: PauseMenuHooks,
+    opts: { standalone?: boolean } = {}) {
+    this.standalone = opts.standalone ?? false;
     if (!document.getElementById('pm-css')) {
       const st = document.createElement('style');
       st.id = 'pm-css';
@@ -74,7 +78,7 @@ export class PauseMenu {
     this.root.className = 'pm';
     this.root.dataset.testid = 'pause-menu';
     this.root.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="Paused">
-      <header><h2>Paused</h2></header>
+      <header><h2>${this.standalone ? 'Settings' : 'Paused'}</h2>${this.standalone ? '<button class="btn" data-act="close" data-testid="pm-close" style="min-height:0;padding:8px 14px">Close</button>' : ''}</header>
       <nav>${['Game', 'Camera', 'Graphics', 'Audio', 'Controls'].map((t, i) => `<button data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</nav>
       <section class="on" data-sec="0"><div class="btns">
         <button class="btn primary" data-act="resume" data-testid="pm-resume">Resume</button>
@@ -91,6 +95,8 @@ export class PauseMenu {
       b.addEventListener('click', () => this.tab(Number(b.dataset.tab))),
     );
     this.root.querySelector('[data-act=resume]')!.addEventListener('click', () => this.hooks.resume());
+    this.root.querySelector('[data-act=close]')?.addEventListener('click', () => this.hooks.resume());
+    if (this.standalone) (this.root.querySelector('nav button[data-tab="0"]') as HTMLElement).style.display = 'none';
     this.root.querySelector('[data-act=restart]')!.addEventListener('click', () => this.hooks.restart());
     this.root.querySelector('[data-act=menu]')!.addEventListener('click', () => this.hooks.toMenu());
     this.root.addEventListener('click', (e) => {
@@ -100,12 +106,18 @@ export class PauseMenu {
     this.render();
   }
 
-  open() {
+  /** In game: always opens on Resume / Restart. Standalone: Camera, or the tab asked for (4 = Controls). */
+  open(tab = this.standalone ? 1 : 0) {
     this.isOpen = true;
     this.render();
-    this.tab(0); // always open on Resume / Restart
+    this.tab(tab);
     this.root.classList.add('open');
-    (this.root.querySelector('[data-act=resume]') as HTMLElement).focus();
+    (this.root.querySelector(this.standalone ? '[data-act=close]' : '[data-act=resume]') as HTMLElement).focus();
+  }
+
+  dispose() {
+    window.removeEventListener('keydown', this.onKey, true);
+    this.root.remove();
   }
 
   close() {
@@ -215,7 +227,7 @@ export class PauseMenu {
   private renderCamera() {
     const s = this.section(1);
     const S = this.settings;
-    this.seg(s, 'View', CAMERA_MODES.map((m) => [m, CAMERA_LABELS[m]] as [CameraMode, string]), this.hooks.cameraMode(), (m) => this.hooks.setCamera(m), 'pm-camera');
+    if (!this.standalone) this.seg(s, 'View', CAMERA_MODES.map((m) => [m, CAMERA_LABELS[m]] as [CameraMode, string]), this.hooks.cameraMode(), (m) => this.hooks.setCamera(m), 'pm-camera');
     const pct = (v: number) => `${Math.round(v * 100)}%`;
     this.slider(s, 'Chase distance', 0.6, 1.8, 0.05, S.cameraDistance, pct, (v) => { S.cameraDistance = v; this.hooks.changed(S, 'camera'); }, 'pm-cam-dist');
     this.slider(s, 'Chase height', 0.6, 1.8, 0.05, S.cameraHeight, pct, (v) => { S.cameraHeight = v; this.hooks.changed(S, 'camera'); }, 'pm-cam-height');

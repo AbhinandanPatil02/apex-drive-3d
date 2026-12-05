@@ -51,7 +51,7 @@ export class Game {
   private laps!: LapTracker;
   private lapPrev = new THREE.Vector3();
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS)) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -166,7 +166,7 @@ export class Game {
     this.lighting.attachHeadlights(car.model.root);
     this.laps = new LapTracker(circuitGates(layout));
     this.lapPrev.copy(this.track.spawn.pos);
-    this.setTimeOfDay(new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day');
+    this.setTimeOfDay(this.opts.time ?? (new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day'));
     this.hud.setMap({
       roads: layout.roads.map((r, i) => ({ pts: r.samples.filter((_, k) => k % 4 === 0), closed: r.closed, main: i === 0 })),
       start: this.laps.gates[0],
@@ -252,6 +252,7 @@ export class Game {
         const next = CAR_ORDER[(CAR_ORDER.indexOf(this.carCfg.id) + 1) % CAR_ORDER.length];
         const url = new URL(location.href);
         url.searchParams.set('car', next);
+        url.searchParams.set('time', this.lighting.preset);
         location.assign(url.toString());
       }
       else if (action === 'timeOfDay') {
@@ -382,6 +383,7 @@ export class Game {
           lap: { done: this.laps.lap, next: this.laps.next, gates: this.laps.gates.length, started: this.laps.started, best: this.laps.bestLapMs },
           time: this.lighting.preset,
           paused: this.paused,
+          car: this.carCfg.id,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),

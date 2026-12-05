@@ -12,7 +12,7 @@ test('M4 touch in game (phone landscape): gas + steer drive the car, light toggl
   const problems: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(e.message));
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.waitForTimeout(1500);
   await expect(page.locator('.tc.on')).toBeVisible();

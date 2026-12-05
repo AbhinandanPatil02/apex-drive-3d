@@ -5,7 +5,7 @@ type Apex = { ready: boolean; stats: () => { calls: number; triangles: number };
 const A = () => (window as unknown as { __apex: Apex }).__apex;
 
 test('perf breakdown', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?drive');
   await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 60_000 });
   await page.waitForTimeout(3000);
   const views: [string, number, number][] = [['grid', -1, 0], ['hill', 1, 0.5], ['circuit', 0, 0.55]];
