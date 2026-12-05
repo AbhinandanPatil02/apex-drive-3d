@@ -1009,6 +1009,12 @@ def build_aero(spec, M, col):
         for sx in (1, -1):
             box(bm, Vector((sx * span / 2, y, z - 0.02)), (0.012, chord + 0.04, 0.10), 0, bevel=0.003)  # end plates
             box(bm, Vector((sx * span * 0.28, y + 0.02, (z + strut_z) / 2)), (0.025, 0.10, z - strut_z), 0)
+    if "diffuser_fins" in spec:
+        # vertical strakes under the rear: (count, x half-span, z bottom, z top, length) ending at the tail
+        n, xh, z0, z1, ln = spec["diffuser_fins"]
+        for k in range(n):
+            x = -xh + 2 * xh * k / (n - 1)
+            box(bm, Vector((x, L / 2 - ln / 2 - 0.02, (z0 + z1) / 2)), (0.012, ln, z1 - z0), 0, bevel=0.003)
     if not bm.verts:
         bm.free()
         return []

@@ -56,30 +56,29 @@ SPEC = dict(
     lights=dict(
         head=(0.40, 0.78, 0.428, 0.422, 0.447, 0.490, 0.04),      # crisp wedge: straight edges, sharp thin inner end, taller outer end
         ind_f=(0.60, 0.80, 0.352, 0.368, 0.364, 0.38, 0.1),
-        # tail lamps: a unit at each corner tucked just under the ducktail lip, in a dark housing, with a thin
-        # LED strip on top and a lamp block below it (indicator at the outer end); a level brake bar joins them
-        tail=[(0.36, 0.50, 0.776, 0.798, 0.788, 0.810, 0.0),    # upper LED strip
-              (0.50, 0.70, 0.798, 0.798, 0.810, 0.810, 0.0),
-              (0.70, 0.79, 0.798, 0.784, 0.810, 0.796, 0.0),
-              (0.38, 0.62, 0.744, 0.758, 0.770, 0.784, 0.04)],  # lamp block
-        brake=(-0.36, 0.36, 0.776, 0.776, 0.786, 0.786, 0.0),
-        ind_r=(0.625, 0.775, 0.758, 0.753, 0.784, 0.776, 0.04),
-        bezel=[(0.345, 0.50, 0.736, 0.748, 0.800, 0.820, 0.0),
-               (0.50, 0.70, 0.748, 0.748, 0.820, 0.820, 0.0),
-               (0.70, 0.80, 0.748, 0.742, 0.820, 0.804, 0.0)],
+        # slim angular tail lamps at the upper corners, sloping down and out, each in a dark housing
+        tail=[(0.30, 0.56, 0.800, 0.790, 0.818, 0.806, 0.0),
+              (0.56, 0.79, 0.790, 0.772, 0.806, 0.786, 0.0)],
+        brake=(-0.16, 0.16, 0.812, 0.812, 0.822, 0.822, 0.0),   # slim high centre brake light
+        ind_r=(0.62, 0.78, 0.766, 0.752, 0.778, 0.764, 0.0),
+        bezel=[(0.29, 0.56, 0.784, 0.772, 0.826, 0.814, 0.0),
+               (0.56, 0.80, 0.772, 0.744, 0.814, 0.794, 0.0)],
         reverse=(0.34, 0.48, 0.44, 0.44, 0.465, 0.465, 0.2),
     ),
     # big central intake + two corner vents
     grille=[(-0.50, 0.50, 0.17, 0.17, 0.33, 0.33, 0.25), (0.58, 0.76, 0.19, 0.17, 0.32, 0.30, 0.3),
             (-0.58, -0.76, 0.19, 0.17, 0.32, 0.30, 0.3)],
-    diffuser=[(-0.56, 0.56, 0.39, 0.39, 0.47, 0.47, 0.05)],
+    # rear: big dark vent openings under each lamp + a wide black diffuser band across the bottom
+    diffuser=[(0.30, 0.76, 0.62, 0.60, 0.735, 0.715, 0.06), (-0.30, -0.76, 0.62, 0.60, 0.735, 0.715, 0.06),
+              (-0.66, 0.66, 0.385, 0.385, 0.53, 0.53, 0.04)],
+    diffuser_fins=(7, 0.54, 0.30, 0.47, 0.42),       # vertical strakes under the tail
     splitter=(1.50, 0.30, 0.15),                     # width, depth, height
     skirts=(0.885, 0.20, -0.92, 0.93, 0.13, 0.075),  # x, z, y range between the wheels, height, thickness: bold lower border
-    wing=(1.46, 0.27, 2.00, 1.06, 0.89),
-    wing_rise=0.07,                                  # smooth aerofoil wing, U-shaped: tips up, centre down             # span, chord, y, z, strut base z
+    wing=(1.52, 0.29, 2.02, 1.15, 0.89),             # span, chord, y, z, strut base z
+    wing_rise=0.05,                                  # smooth aerofoil wing, U-shaped: tips up, centre down
     vents=[],                                       # no vents: clean body
-    exhaust_x=(0.42, 0.32, -0.32, -0.42),                          # quad tips
-    exhaust_z=0.43,
+    exhaust_x=(0.15, 0.05, -0.05, -0.15),           # quad tips grouped in the centre
+    exhaust_z=0.46,
     mirror=(0.95, -0.50, 0.91),
     interior=dict(seat_x=0.37, seat_y=0.12, seat_z=0.28, dash_y=-0.66, dash_z=0.76,
                   wheel=(0.37, -0.42, 0.85)),
