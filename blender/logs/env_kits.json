@@ -1,0 +1,43 @@
+{
+  "props": {
+    "kb": 29.9,
+    "assets": {
+      "SM_StreetLight": 124,
+      "SM_Barrier": 28,
+      "SM_TyreStack": 672,
+      "SM_Cone": 80,
+      "SM_Sign_ChevronL": 76,
+      "SM_Sign_ChevronR": 76,
+      "SM_Sign_Marker3": 60,
+      "SM_Sign_Marker2": 48,
+      "SM_Sign_Marker1": 36,
+      "SM_Sign_Junction": 60,
+      "SM_Gantry_Start": 312
+    },
+    "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_props.png"
+  },
+  "buildings": {
+    "kb": 20.9,
+    "assets": {
+      "SM_PitGarage": 216,
+      "SM_Grandstand": 372,
+      "SM_ControlTower": 108,
+      "SM_Shed": 52,
+      "SM_House": 136
+    },
+    "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_buildings.png"
+  },
+  "vegetation": {
+    "kb": 11.8,
+    "assets": {
+      "SM_Tree_Pine": 232,
+      "SM_Tree_Pine_LOD1": 36,
+      "SM_Tree_Broad": 216,
+      "SM_Tree_Broad_LOD1": 96,
+      "SM_Bush": 60,
+      "SM_Rock": 80
+    },
+    "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_vegetation.png"
+  },
+  "seconds": 18.6
+}

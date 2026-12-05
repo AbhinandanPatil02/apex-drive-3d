@@ -10,6 +10,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+import bpy  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
+
 import common  # noqa: E402
 import kit_lib as K  # noqa: E402
 from kit_lib import R, S, T, mat  # noqa: E402
@@ -184,41 +187,113 @@ def build_buildings(M, col):
 
 
 # =========================================================================== VEGETATION
+ATLAS = common.path("public", "assets", "textures", "foliage", "leaves.png")
+BROAD_UV = [(0.0, 0.0), (0.5, 0.0), (0.5, 1.0), (0.0, 1.0)]  # twig base = bottom centre of the left tile
+PINE_UV = [(0.5, 0.0), (0.5, 1.0), (1.0, 1.0), (1.0, 0.0)]   # branch base = left middle of the right tile
+
+
+def foliage_material():
+    m = bpy.data.materials.get("MAT_Foliage")
+    if m:
+        return m
+    m = bpy.data.materials.new("MAT_Foliage")
+    m.use_nodes = True
+    nt = m.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(ATLAS, check_existing=True)
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    nt.links.new(tex.outputs["Alpha"], bsdf.inputs["Alpha"])
+    bsdf.inputs["Roughness"].default_value = 0.85
+    for attr, val in (("surface_render_method", "DITHERED"), ("blend_method", "CLIP")):
+        try:
+            setattr(m, attr, val)
+        except Exception:
+            pass
+    m.use_backface_culling = False
+    return m
+
+
+def _frame(d, roll):
+    """card axes: d = growth direction, w = width axis rotated by roll around d"""
+    d = Vector(d).normalized()
+    ref = Vector((0, 0, 1)) if abs(d.z) < 0.9 else Vector((1, 0, 0))
+    w = d.cross(ref).normalized()
+    return d, (Matrix.Rotation(roll, 3, d) @ w).normalized()
+
+
+def broad_card(a, m, base, d, roll, size):
+    d, w = _frame(d, roll)
+    b = Vector(base)
+    h = w * size / 2
+    a.card(m, [b - h, b + h, b + h + d * size, b - h + d * size], BROAD_UV)
+
+
+def pine_card(a, m, base, d, roll, size):
+    d, w = _frame(d, roll)
+    b = Vector(base)
+    h = w * size / 2
+    a.card(m, [b - h, b + h, b + h + d * size, b - h + d * size], PINE_UV)
+
+
 def build_vegetation(M, col):
     objs = []
-    rnd = random.Random(7)
-
-    def pine(name, lod):
-        a = K.Asset(name)
-        a.cyl(M["bark"], 0.24, 3.0, (0, 0, 0), r2=0.12, seg=6 if lod else 5)
-        if lod == 0:
-            for i, (r, z, h) in enumerate(((2.6, 1.6, 3.2), (2.25, 3.0, 3.1), (1.9, 4.4, 3.0), (1.5, 5.8, 2.8),
-                                             (1.05, 7.1, 2.6), (0.6, 8.4, 2.2))):
-                a.cyl(M["pine"], r, h, (rnd.uniform(-0.06, 0.06), rnd.uniform(-0.06, 0.06), z), r2=0.05, seg=10,
-                      rot=R("Z", i * 0.7), caps=True, smooth=True)
-        else:
-            a.cyl(M["pine"], 2.3, 8.6, (0, 0, 1.7), r2=0.05, seg=5, smooth=True)
-        return a.build(col)
+    F = foliage_material()
 
     def broad(name, lod):
+        rnd = random.Random(31)
         a = K.Asset(name)
-        a.cyl(M["bark"], 0.28, 3.4, (0, 0, 0), r2=0.18, seg=7 if lod == 0 else 5)
-        if lod == 0:
-            a.cyl(M["bark"], 0.11, 2.2, (0, 0, 2.8), r2=0.06, seg=5, rot=R("Y", 0.55))
-            a.cyl(M["bark"], 0.1, 2.0, (0, 0, 2.9), r2=0.05, seg=5, rot=R("Y", -0.6) @ R("Z", 1.2))
-            for k, (x, y, z, r) in enumerate(((0, 0, 5.4, 2.4), (1.4, 0.4, 4.6, 1.8), (-1.3, -0.5, 4.8, 1.9),
-                                              (0.3, -1.2, 4.3, 1.6), (-0.2, 1.2, 4.9, 1.7))):
-                a.ico(M["leaves"], r, (x, y, z), scale=(1, 1, 0.82), sub=2 if k == 0 else 1, jitter=0.12, seed=k + 3, smooth=True)
-        else:
-            a.ico(M["leaves"], 2.9, (0, 0, 5.0), scale=(1, 1, 0.8), sub=2, jitter=0.08, seed=1, smooth=True)
+        a.cyl(M["bark"], 0.3, 3.6, (0, 0, 0), r2=0.2, seg=8 if lod == 0 else 5)
+        cz = 6.2  # crown centre
+        n_cards = 46 if lod == 0 else 13
+        if lod == 0:  # scaffold branches up into the crown
+            for k in range(5):
+                ang = k * 2.4 + rnd.uniform(-0.3, 0.3)
+                tilt = rnd.uniform(0.5, 0.8)
+                a.cyl(M["bark"], 0.13, 2.8, (0, 0, 3.3), r2=0.05, seg=5, rot=R("Z", ang) @ R("Y", tilt))
+        golden = math.pi * (3 - math.sqrt(5))
+        for i in range(n_cards):
+            # directions spread evenly over the crown (fibonacci sphere), lower hemisphere squashed
+            y = 1 - (i + 0.5) / n_cards * 1.75
+            r = math.sqrt(max(0.0, 1 - y * y))
+            th = i * golden
+            dvec = Vector((math.cos(th) * r, math.sin(th) * r, y))
+            rad = Vector((2.0, 2.0, 1.45 if y > 0 else 1.1))
+            base = Vector((dvec.x * rad.x, dvec.y * rad.y, dvec.z * rad.z)) * rnd.uniform(0.35, 0.65) + Vector((0, 0, cz))
+            grow = (dvec + Vector((0, 0, 0.55)) + Vector((rnd.uniform(-.3, .3), rnd.uniform(-.3, .3), 0))).normalized()
+            size = rnd.uniform(2.5, 3.2) if lod == 0 else rnd.uniform(3.4, 4.0)
+            broad_card(a, F, base, grow, rnd.uniform(-0.9, 0.9), size)
+        return a.build(col)
+
+    def pine(name, lod):
+        rnd = random.Random(17)
+        a = K.Asset(name)
+        H = 12.5
+        a.cyl(M["bark"], 0.27, H, (0, 0, 0), r2=0.04, seg=7 if lod == 0 else 5)
+        levels = 10 if lod == 0 else 5
+        per = 6 if lod == 0 else 4
+        for li in range(levels):
+            t = li / (levels - 1)
+            z = 2.1 + t * (H - 3.2)
+            L = 3.5 * (1 - t) ** 0.9 + 0.75
+            for k in range(per):
+                ang = (k + (li % 2) * 0.5) / per * 2 * math.pi + rnd.uniform(-0.2, 0.2)
+                droop = math.radians(rnd.uniform(-22, -8) + 18 * t)
+                d = Vector((math.cos(ang) * math.cos(droop), math.sin(ang) * math.cos(droop), math.sin(droop)))
+                pine_card(a, F, (0, 0, z), d, rnd.uniform(-0.45, 0.45), L * (1.15 if lod else 1.0))
+        for k in range(2):  # leader at the top
+            pine_card(a, F, (0, 0, H - 1.3), (0.05 * (k - 0.5), 0, 1), k * math.pi / 2, 1.5)
         return a.build(col)
 
     objs += [pine("SM_Tree_Pine", 0), pine("SM_Tree_Pine_LOD1", 1)]
     objs += [broad("SM_Tree_Broad", 0), broad("SM_Tree_Broad_LOD1", 1)]
 
     a = K.Asset("SM_Bush")
-    for k, (x, y, r) in enumerate(((0, 0, 0.9), (0.7, 0.3, 0.7), (-0.6, -0.2, 0.75))):
-        a.ico(M["bush"], r, (x, y, r * 0.55), scale=(1, 1, 0.75), sub=1, jitter=0.15, seed=20 + k, smooth=True)
+    rnd = random.Random(3)
+    for i in range(12):
+        ang = i * 2.39996
+        dvec = Vector((math.cos(ang), math.sin(ang), rnd.uniform(0.6, 1.4))).normalized()
+        broad_card(a, F, Vector((dvec.x * 0.35, dvec.y * 0.35, 0.05)), dvec, rnd.uniform(-1, 1), rnd.uniform(1.1, 1.5))
     objs.append(a.build(col))
 
     a = K.Asset("SM_Rock")

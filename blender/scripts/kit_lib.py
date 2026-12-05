@@ -72,6 +72,7 @@ class Asset:
         self.name = name
         self.bm = bmesh.new()
         self.mats = []
+        self.card_uvs = {}  # face index -> uv list (atlas cards); other faces get metre-scale box UVs
 
     def _slot(self, m):
         if m not in self.mats:
@@ -168,9 +169,37 @@ class Asset:
         bmesh.ops.transform(bm, matrix=T(*loc), verts=bm.verts)
         self._merge(bm, m, smooth)
 
+    def card(self, m, corners, uvs):
+        """Single quad with explicit UVs (texture atlas card), corners counter-clockwise."""
+        vs = [self.bm.verts.new(c) for c in corners]
+        f = self.bm.faces.new(vs)
+        f.material_index = self._slot(m)
+        f.smooth = True
+        self.bm.faces.index_update()
+        self.card_uvs[f.index] = uvs
+
     def build(self, col):
         me = bpy.data.meshes.new(self.name)
         self.bm.normal_update()
+        uv = self.bm.loops.layers.uv.verify()
+        self.bm.faces.index_update()
+        for f in self.bm.faces:
+            explicit = self.card_uvs.get(f.index)
+            if explicit:
+                for loop, t in zip(f.loops, explicit):
+                    loop[uv].uv = t
+                continue
+            n = f.normal
+            ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+            for loop in f.loops:
+                c = loop.vert.co
+                # box projection in metres: walls get (horizontal, height), floors/roofs get (x, y)
+                if az >= ax and az >= ay:
+                    loop[uv].uv = (c.x, c.y)
+                elif ax >= ay:
+                    loop[uv].uv = (c.y * (1 if n.x > 0 else -1), c.z)
+                else:
+                    loop[uv].uv = (c.x * (-1 if n.y > 0 else 1), c.z)
         self.bm.to_mesh(me)
         self.bm.free()
         for m in self.mats:
