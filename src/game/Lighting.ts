@@ -22,9 +22,9 @@ const PRESETS: Record<TimeOfDay, PresetValues> = {
   },
   // moonlight: cool, dim, still casting soft shadows; the dark makes headlights and street lamps matter
   night: {
-    sunColor: 0x9db4ff, sunIntensity: 0.32, dir: new THREE.Vector3(0.5, 0.55, 0.67).normalize(),
-    hemiSky: 0x30446e, hemiGround: 0x0b0d10, hemiIntensity: 0.22,
-    fog: 0x0a111c, fogNear: 60, fogFar: 650, envIntensity: 0.55, bgIntensity: 1.0,
+    sunColor: 0xa8bdff, sunIntensity: 1.15, dir: new THREE.Vector3(0.5, 0.55, 0.67).normalize(),
+    hemiSky: 0x5a75b0, hemiGround: 0x1a2030, hemiIntensity: 0.6,
+    fog: 0x1a2840, fogNear: 90, fogFar: 1000, envIntensity: 1.0, bgIntensity: 1.25,
   },
 };
 
@@ -167,12 +167,12 @@ function buildNightSky(renderer: THREE.WebGLRenderer, moonDir: THREE.Vector3) {
   cv.height = H;
   const g = cv.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, '#01030a');
-  grad.addColorStop(0.3, '#040a1a');
-  grad.addColorStop(0.47, '#14233d');
-  grad.addColorStop(0.5, '#1d2c45');
-  grad.addColorStop(0.53, '#0b0f16');
-  grad.addColorStop(1, '#040506');
+  grad.addColorStop(0, '#040a1c');
+  grad.addColorStop(0.3, '#0c1a36');
+  grad.addColorStop(0.47, '#27406a');
+  grad.addColorStop(0.5, '#34507c');
+  grad.addColorStop(0.53, '#141c2a');
+  grad.addColorStop(1, '#080a0e');
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
   // stars (upper half), denser and brighter towards the zenith
@@ -192,14 +192,14 @@ function buildNightSky(renderer: THREE.WebGLRenderer, moonDir: THREE.Vector3) {
   const v = Math.asin(THREE.MathUtils.clamp(moonDir.y, -1, 1)) / Math.PI + 0.5;
   const mx = u * W;
   const my = (1 - v) * H;
-  const glow = g.createRadialGradient(mx, my, 0, mx, my, 90);
+  const glow = g.createRadialGradient(mx, my, 0, mx, my, 140);
   glow.addColorStop(0, 'rgba(190,205,255,0.35)');
   glow.addColorStop(1, 'rgba(190,205,255,0)');
   g.fillStyle = glow;
-  g.fillRect(mx - 90, my - 90, 180, 180);
+  g.fillRect(mx - 140, my - 140, 280, 280);
   g.fillStyle = '#eef2ff';
   g.beginPath();
-  g.arc(mx, my, 11, 0, Math.PI * 2);
+  g.arc(mx, my, 16, 0, Math.PI * 2);
   g.fill();
   const bg = new THREE.CanvasTexture(cv);
   bg.mapping = THREE.EquirectangularReflectionMapping;
