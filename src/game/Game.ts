@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { initTextures } from '../assets/textures.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { DEFAULT_BINDINGS, Keyboard, type Action } from '../controls/Keyboard.ts';
@@ -72,6 +73,7 @@ export class Game {
 
   constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;

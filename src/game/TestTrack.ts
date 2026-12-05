@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadPbrSet } from '../assets/textures.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { ROAD_LIFT, TrackLayout, type Road } from './trackLayout.ts';
@@ -22,7 +23,6 @@ export class TestTrack {
   /** resolves once the Blender kits are loaded and placed */
   readonly ready: Promise<void>;
   view?: SceneryView;
-  private readonly tex = new THREE.TextureLoader();
 
   constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number) {
     this.group.name = 'World';
@@ -126,19 +126,11 @@ export class TestTrack {
   }
 
   private loadPbr(dir: string, res: string, repeat: number, anisotropy: number) {
-    const base = `${import.meta.env.BASE_URL}assets/textures/${dir}/`;
-    const set = (t: THREE.Texture, srgb = false) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.set(repeat, repeat);
-      t.anisotropy = anisotropy;
-      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-      return t;
-    };
-    const map = set(this.tex.load(`${base}diffuse_${res}.jpg`), true);
-    const normalMap = set(this.tex.load(`${base}nor_gl_${res}.jpg`));
-    const arm = set(this.tex.load(`${base}arm_${res}.jpg`));
-    return new THREE.MeshStandardMaterial({ map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm, roughness: 1, metalness: 1 });
+    // KTX2 (GPU-compressed) with JPG fallback; colour space / wrapping handled in loadPbrSet
+    const t = loadPbrSet(dir, res, { repeat, anisotropy });
+    return new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, aoMap: t.arm, roughnessMap: t.arm, metalnessMap: t.arm, roughness: 1, metalness: 1 });
   }
+
 
   // ---------------------------------------------------------------- terrain
   private terrain?: THREE.Group;
