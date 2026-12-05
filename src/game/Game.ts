@@ -9,6 +9,7 @@ import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
 import { DebugHud } from '../ui/DebugHud.ts';
+import { CarAudio } from '../audio/CarAudio.ts';
 
 const STEP = 1 / 60;
 
@@ -33,6 +34,8 @@ export class Game {
   private lights: LightState = { head: 0, tail: false, brake: false, reverse: false, indL: false, indR: false };
   private indicator: 'off' | 'left' | 'right' | 'hazard' = 'off';
   private blinkT = 0;
+  private blinkOn = false;
+  readonly audio = new CarAudio();
   private shake = 0;
 
   constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS)) {
@@ -152,13 +155,25 @@ export class Game {
       else if (action === 'indicatorLeft') this.indicator = this.indicator === 'left' ? 'off' : 'left';
       else if (action === 'indicatorRight') this.indicator = this.indicator === 'right' ? 'off' : 'right';
       else if (action === 'hazards') this.indicator = this.indicator === 'hazard' ? 'off' : 'hazard';
+      else if (action === 'hood') {
+        const open = this.car.model.toggleHood();
+        this.audio.hoodSound(open);
+        this.showToast(open ? 'Hood open' : 'Hood closed');
+      } else if (action === 'mute') {
+        this.audio.setMuted(!this.audio.muted);
+        this.showToast(this.audio.muted ? 'Sound off' : 'Sound on');
+      }
     }
   }
 
   private updateLights(dt: number) {
     const p = this.car.physics;
     this.blinkT = this.indicator === 'off' ? 0 : this.blinkT + dt;
-    const phase = (this.blinkT * 1.5) % 1 < 0.5;
+    const phase = this.indicator !== 'off' && (this.blinkT * 1.5) % 1 < 0.5;
+    if (phase !== this.blinkOn) {
+      this.blinkOn = phase;
+      if (this.indicator !== 'off' || !phase) this.audio.tick(phase); // relay click
+    }
     this.lights.tail = this.lights.head > 0;
     this.lights.brake = p.braking;
     this.lights.reverse = p.gear < 0;
@@ -193,6 +208,11 @@ export class Game {
     this.rig.shake = Math.max(this.shake, p.boosting ? 0.08 : 0);
     this.rig.boost = p.boosting ? 1 : 0;
     this.car.model.setBoost(p.boosting, dt);
+    this.car.model.updateHood(dt);
+    this.audio.update(dt, {
+      rpm: p.rpm, idleRpm: this.carCfg.engine.idleRpm, redlineRpm: this.carCfg.engine.redlineRpm,
+      throttle: p.throttleOut, speed: p.speed, slip: p.slip, boosting: p.boosting, crash: p.crash, gear: p.gear, braking: p.braking,
+    });
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
@@ -220,6 +240,8 @@ export class Game {
           speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, pos: [t.x, t.y, t.z], steer: p.steerAngle,
           lights: { ...this.lights }, camera: this.rig.mode, boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels, crash: p.crash,
           camPos: this.camera.position.toArray(),
+          hood: this.car.model.hoodOpen,
+          audio: this.audio.running,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),

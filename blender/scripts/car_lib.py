@@ -21,7 +21,8 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(__file__))
 import common  # noqa: E402
 
-PAINT, GLASS, UNDER, WELL, INTERIOR = range(5)
+PAINT, GLASS, UNDER, WELL, INTERIOR, HOOD = range(6)
+HOOD_SHUT_S = 6.0  # profile index of the hood shut line (first point above the beltline)
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -96,7 +97,8 @@ def resample(ctrl, k):
     return [(max(0.0, x), z) for x, z in out]
 
 
-def principled(name, base, metallic=0.0, rough=0.5, coat=0.0, coat_rough=0.03, emission=None, alpha=1.0):
+def principled(name, base, metallic=0.0, rough=0.5, coat=0.0, coat_rough=0.03, emission=None, alpha=1.0,
+               pearl=None, pearl_weight=0.8):
     m = bpy.data.materials.new(name)
     if not m.node_tree:
         m.use_nodes = True
@@ -114,6 +116,12 @@ def principled(name, base, metallic=0.0, rough=0.5, coat=0.0, coat_rough=0.03, e
     if coat:
         put(["Coat Weight", "Clearcoat"], coat)
         put(["Coat Roughness", "Clearcoat Roughness"], coat_rough)
+    if pearl:  # pearl: coloured sheen at grazing angles (shaded curves) + thin-film shimmer
+        put(["Sheen Weight", "Sheen"], pearl_weight)
+        put(["Sheen Tint"], (*pearl, 1.0))
+        put(["Sheen Roughness"], 0.35)
+        put(["Thin Film Thickness"], 380.0)
+        put(["Thin Film IOR"], 1.45)
     if emission:
         put(["Emission Color", "Emission"], (*emission, 1.0))
         put(["Emission Strength"], 1.0)
@@ -131,7 +139,11 @@ def principled(name, base, metallic=0.0, rough=0.5, coat=0.0, coat_rough=0.03, e
 def make_materials(spec):
     P = principled
     return dict(
-        paint=P("MAT_Paint", spec["paint"], metallic=0.55, rough=0.32, coat=1.0, coat_rough=0.03),
+        paint=P("MAT_Paint", spec["paint"], metallic=spec.get("paint_metal", 0.55), rough=0.32, coat=1.0,
+                coat_rough=0.03, pearl=spec.get("pearl"),
+                pearl_weight=spec.get("pearl_weight", 0.8)),
+        hood_inner=P("MAT_HoodInner", (0.11, 0.11, 0.115), metallic=0.3, rough=0.6),
+        engine=P("MAT_Engine", (0.06, 0.06, 0.065), metallic=0.8, rough=0.45),
         glass=P("MAT_Glass", (0.015, 0.02, 0.025), rough=0.04, alpha=0.32),
         under=P("MAT_Underbody", (0.015, 0.015, 0.015), rough=0.85),
         well=P("MAT_WheelWell", (0.01, 0.01, 0.01), rough=0.95),
@@ -274,7 +286,9 @@ def build_body(spec, M, col, lod):
     def vinv1(u):
         return pw(u, [0, a0t, c1t, 1], [0, a0b, c1b, 1])
 
-    knots = sorted({0.0, 1.0, a0b, c1b, vinv1(ws0), vinv1(ws1), vinv1(r0), vinv1(r1),
+    hood_v0, hood_gap = spec.get("hood", (0.045, 0.012))
+    hood_v1 = vinv1(ws0) - hood_gap   # hood ends one cowl strip ahead of the windshield
+    knots = sorted({0.0, 1.0, a0b, c1b, vinv1(ws0), vinv1(ws1), vinv1(r0), vinv1(r1), hood_v0, hood_v1,
                     0.006, 0.015, 0.03, 0.06, 0.94, 0.97, 0.985, 0.994})
     vs = [0.0]
     for a, b in zip(knots, knots[1:]):
@@ -313,6 +327,8 @@ def build_body(spec, M, col, lod):
         e = 1e-6
         if s_hi <= 1.0 + e:
             return UNDER
+        if s_lo >= HOOD_SHUT_S - e and v0 >= hood_v0 - e and v1 <= hood_v1 + e:
+            return HOOD
         if s_lo >= band_lo - e and s_hi <= band_hi + e and v0 >= a0b - e and v1 <= c1b + e:
             return GLASS
         u0, u1 = umap(v0, 1.0), umap(v1, 1.0)
@@ -342,7 +358,7 @@ def build_body(spec, M, col, lod):
                 e.smooth = False
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    body = obj_from_bm("Body", bm, [M["paint"], M["glass"], M["under"], M["well"], M["interior"]], col)
+    body = obj_from_bm("Body", bm, [M["paint"], M["glass"], M["under"], M["well"], M["interior"], M["paint"]], col)
     common.step(f"body shell: {len(vs)} stations x {R} ring verts")
 
     # wheel arches (boolean cutters only on the outside of the body)
@@ -379,6 +395,7 @@ def build_body(spec, M, col, lod):
     bm.free()
     glass = obj_from_bm("Glass", bmg, [M["glass"]], col)
     common.step("glass separated")
+    hood = build_hood(body, M, col)
 
     if lod == 0:  # inner skin = cabin trim, door cards, floor, headliner
         sol = body.modifiers.new("Skin", "SOLIDIFY")
@@ -392,7 +409,62 @@ def build_body(spec, M, col, lod):
         for p in body.data.polygons:
             if p.material_index > INTERIOR:
                 p.material_index = INTERIOR
-    return body, glass
+    return body, glass, hood
+
+
+def build_hood(body, M, col):
+    """Cut the HOOD faces out of the body into a hinged panel 'Hood' (origin on the hinge line at the
+    windshield end, so three.js opens it by rotating about local X; negative angle = front lifts)."""
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmh = bm.copy()
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index == HOOD], context="FACES")
+    bmesh.ops.delete(bmh, geom=[f for f in bmh.faces if f.material_index != HOOD], context="FACES")
+    bm.to_mesh(body.data)
+    bm.free()
+    for f in bmh.faces:
+        f.material_index = 0
+    # shut-line gap: pull the panel edge 4 mm in from the opening
+    c = sum((v.co for v in bmh.verts), Vector()) / len(bmh.verts)
+    edge = {v for e in bmh.edges if e.is_boundary for v in e.verts}
+    for v in edge:
+        d = Vector((c.x - v.co.x, c.y - v.co.y, 0.0))
+        if d.length > 1e-6:
+            v.co += d.normalized() * 0.004
+        v.co.z -= 0.002
+    ymax = max(v.co.y for v in bmh.verts)
+    hinge = Vector((0.0, ymax, max(v.co.z for v in bmh.verts if v.co.y > ymax - 0.02)))
+    bmesh.ops.translate(bmh, vec=-hinge, verts=bmh.verts)
+    hood = obj_from_bm("Hood", bmh, [M["paint"], M["hood_inner"]], col, hinge)
+    sol = hood.modifiers.new("Panel", "SOLIDIFY")
+    sol.thickness = 0.014
+    sol.offset = -1.0
+    sol.use_rim = True
+    sol.use_even_offset = True
+    sol.material_offset = 1
+    sol.material_offset_rim = 1
+    apply_modifiers(hood)
+    common.step(f"hood panel separated (hinge at y={hinge.y:.2f}, z={hinge.z:.2f})")
+    return hood
+
+
+def build_engine_bay(hood, M, col):
+    """Visible when the hood is open: engine block, intake, strut towers, radiator."""
+    bb = [hood.matrix_world @ Vector(v) for v in hood.bound_box]
+    x0, x1 = min(v.x for v in bb), max(v.x for v in bb)
+    y0, y1 = min(v.y for v in bb), max(v.y for v in bb)
+    ztop = min(v.z for v in bb)
+    cy, hw = (y0 + y1) / 2, (x1 - x0) / 2
+    bm = bmesh.new()
+    box(bm, Vector((0, cy + 0.05, ztop - 0.17)), (hw * 0.85, (y1 - y0) * 0.55, 0.22), 0, bevel=0.02)   # block
+    box(bm, Vector((0, cy + 0.05, ztop - 0.05)), (hw * 0.60, (y1 - y0) * 0.40, 0.05), 1, bevel=0.015)  # cover
+    for sx in (1, -1):
+        box(bm, Vector((sx * hw * 0.32, cy + 0.05, ztop - 0.075)), (0.05, (y1 - y0) * 0.42, 0.04), 2, bevel=0.01)
+        cylinder(bm, Vector((sx * hw * 0.82, cy + 0.12, ztop - 0.12)), 0.08, 0.18, 0, axis="Z", segs=16)
+    box(bm, Vector((0, y0 + 0.10, ztop - 0.16)), (hw * 1.4, 0.04, 0.22), 2)  # radiator
+    cylinder(bm, Vector((hw * 0.55, y0 + 0.30, ztop - 0.08)), 0.07, 0.07, 3, axis="Z", segs=16)  # oil cap / reservoir
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return obj_from_bm("EngineBay", bm, [M["engine"], M["paint"], M["grille"], M["caliper"]], col)
 
 
 # ----------------------------------------------------------------------------- lights & trim decals
@@ -436,9 +508,23 @@ def patch(name, spec, body, parts, mat, col, sign):
     return ob
 
 
-def build_lights_and_trim(spec, M, body, col):
+def build_lights_and_trim(spec, M, body, col, hood=None):
     lt = spec["lights"]
     out = []
+    target = body
+    if hood is not None:  # project onto the closed silhouette (body + shut hood)
+        tmp = bmesh.new()
+        tmp.from_mesh(hood.data)
+        bmesh.ops.translate(tmp, vec=hood.location, verts=tmp.verts)
+        bm = bmesh.new()
+        bm.from_mesh(body.data)
+        me_h = bpy.data.meshes.new("tmp_hood")
+        tmp.to_mesh(me_h)
+        tmp.free()
+        bm.from_mesh(me_h)
+        bpy.data.meshes.remove(me_h)
+        target = obj_from_bm("ProjTarget", bm, [], col)
+    body = target
 
     def mirror(p):
         x0, x1, *rest = p
@@ -457,6 +543,8 @@ def build_lights_and_trim(spec, M, body, col):
     grille = patch("Grille", spec, body, spec["grille"], M["grille"], col, -1)
     diff = patch("Diffuser", spec, body, spec["diffuser"], M["grille"], col, 1)
     out += [grille, diff]
+    if target.name == "ProjTarget":
+        bpy.data.objects.remove(target)
     common.step("lights, grille and diffuser projected onto body")
     return out
 
@@ -573,9 +661,11 @@ def build_car(spec, lod):
     M = make_materials(spec)
     col = common.collection(f"COL_{spec['name'].title()}_LOD{lod}")
     common.step(f"building {spec['name']} LOD{lod}")
-    body, glass = build_body(spec, M, col, lod)
-    objs = [body, glass]
-    objs += build_lights_and_trim(spec, M, body, col)
+    body, glass, hood = build_body(spec, M, col, lod)
+    objs = [body, glass, hood]
+    objs += build_lights_and_trim(spec, M, body, col, hood)
+    if lod == 0:
+        objs.append(build_engine_bay(hood, M, col))
     tw = spec["track"] / 2
     for nm, x, y in (("FL", tw, spec["axle_f"]), ("FR", -tw, spec["axle_f"]),
                      ("RL", tw, spec["axle_r"]), ("RR", -tw, spec["axle_r"])):

@@ -1,9 +1,10 @@
 {
   "lod1": {
-    "triangles": 9384,
+    "triangles": 9838,
     "objects": {
-      "Body": 4708,
+      "Body": 4438,
       "Glass": 356,
+      "Hood": 724,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
@@ -27,10 +28,11 @@
     }
   },
   "lod0": {
-    "triangles": 40904,
+    "triangles": 42120,
     "objects": {
-      "Body": 25892,
+      "Body": 24208,
       "Glass": 1332,
+      "Hood": 2124,
       "Light_Head_L": 96,
       "Light_Head_R": 96,
       "Light_Ind_FL": 96,
@@ -43,6 +45,7 @@
       "Light_Reverse": 192,
       "Grille": 96,
       "Diffuser": 96,
+      "EngineBay": 624,
       "Wheel_FL": 2352,
       "Caliper_FL": 108,
       "Wheel_FR": 2352,
@@ -54,18 +57,18 @@
       "Interior": 1016,
       "SteeringWheel": 608,
       "Mirrors": 816,
-      "Exhaust": 152
+      "Exhaust": 304
     }
   },
   "dimensions_m": [
-    1.904,
+    1.934,
     4.5,
-    1.12
+    1.095
   ],
   "previews": [
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_front34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
   ],
-  "seconds": 5.7
+  "seconds": 4.8
 }

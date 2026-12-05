@@ -26,6 +26,44 @@ export interface LightState {
   indR: boolean;
 }
 
+const HOOD_OPEN_ANGLE = THREE.MathUtils.degToRad(52);
+
+/** Black-cherry pearl paint: gloss black base under a clear coat, with a deep-red glow in the curves and
+ *  edges that turn away from the viewer, the way a red-pearl black flips. */
+function pearlPaint(src: THREE.MeshStandardMaterial, paint?: THREE.ColorRepresentation) {
+  const m = new THREE.MeshPhysicalMaterial({
+    name: src.name,
+    color: paint ?? 0x070708,
+    metalness: 0,
+    roughness: 0.32,
+    specularIntensity: 0.5,
+    specularColor: new THREE.Color(0xffd8d8),
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
+    envMapIntensity: 1.3,
+  });
+  m.side = src.side;
+  // Red pearl flip: panels turning away from the camera (curves, edges, shaded flanks) glow deep red.
+  // A view-angle rim in the shader, not MeshPhysical sheen, because sheen is lit by the blue sky and reads purple.
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.pearlColor = { value: new THREE.Color(0xe0141a) };
+    shader.uniforms.pearlStrength = { value: 0.12 };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform vec3 pearlColor;\nuniform float pearlStrength;\nvoid main() {')
+      .replace('#include <opaque_fragment>', `
+        float pearlFacing = saturate(dot(normalize(normal), normalize(vViewPosition)));
+        // turned-away panels: recolour the (sky-blue) reflection to red at the same brightness, then add a faint glow
+        float pearlTint = pow(1.0 - pearlFacing, 2.6) * 0.75;
+        float pearlLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+        outgoingLight = mix(outgoingLight, pearlColor * pearlLum * 1.6, pearlTint);
+        float pearlRim = pow(1.0 - pearlFacing, 3.5) * smoothstep(0.0, 0.25, pearlFacing);
+        outgoingLight += pearlColor * pearlRim * pearlStrength;
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'pearl-red-v4';
+  return m;
+}
+
 const LIGHT_ON: Record<LightPart, number> = { head: 3.2, tail: 1.6, brake: 5.0, reverse: 2.5, indL: 4.0, indR: 4.0 };
 
 /** A visual car instance: cloned GLB with named parts the game drives (wheels, steering wheel, light lenses). */
@@ -39,6 +77,11 @@ export class CarModel {
   readonly wheelRest: THREE.Vector3[] = [];
   private flames: THREE.Mesh[] = [];
   private flameT = 0;
+  /** Bonnet panel, hinged at the windshield end (local X axis). */
+  hood?: THREE.Object3D;
+  private hoodBase = new THREE.Quaternion();
+  hoodTarget = 0; // 0 closed, 1 open
+  hoodOpen = 0; // animated 0..1
 
   static async create(url: string, paint?: THREE.ColorRepresentation) {
     const src = await loadGltfScene(url);
@@ -80,6 +123,8 @@ export class CarModel {
     }
     this.buildFlames(scene, byName.get('Exhaust'));
     this.steeringWheel = byName.get('SteeringWheel');
+    this.hood = byName.get('Hood');
+    if (this.hood) this.hoodBase.copy(this.hood.quaternion);
     if (this.steeringWheel) this.steeringBase.copy(this.steeringWheel.quaternion);
   }
 
@@ -95,8 +140,7 @@ export class CarModel {
       mat.metalness = 0;
       mat.envMapIntensity = 1.4;
     } else if (name === 'MAT_Paint') {
-      if (paint) mat.color.set(paint);
-      mat.envMapIntensity = 1.15;
+      return pearlPaint(mat, paint);
     } else if (name.startsWith('MAT_Light_')) {
       mat.emissiveIntensity = 0;
       mat.toneMapped = true;
@@ -148,6 +192,25 @@ export class CarModel {
         f.scale.set(1, 1, flick);
       }
     }
+  }
+
+  /** Toggle the bonnet; returns true if it is now opening. */
+  toggleHood() {
+    this.hoodTarget = this.hoodTarget > 0.5 ? 0 : 1;
+    return this.hoodTarget === 1;
+  }
+
+  /** Animate the bonnet: eased over ~0.7 s, settles exactly at the stop. */
+  updateHood(dt: number) {
+    if (!this.hood) return;
+    const d = this.hoodTarget - this.hoodOpen;
+    if (d === 0) return;
+    const stepT = dt / 0.7;
+    this.hoodOpen = Math.abs(d) <= stepT ? this.hoodTarget : this.hoodOpen + Math.sign(d) * stepT;
+    const t = this.hoodOpen;
+    const eased = t * t * (3 - 2 * t);
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -HOOD_OPEN_ANGLE * eased);
+    this.hood.quaternion.copy(this.hoodBase).multiply(q);
   }
 
   /** Update wheel pose: suspension offset (local Y), steering and spin. */
