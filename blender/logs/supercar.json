@@ -1,8 +1,8 @@
 {
   "lod1": {
-    "triangles": 11114,
+    "triangles": 11118,
     "objects": {
-      "Body": 4886,
+      "Body": 4890,
       "Glass": 348,
       "ArchLips": 480,
       "Light_Head_L": 96,
@@ -29,9 +29,9 @@
     }
   },
   "lod0": {
-    "triangles": 43336,
+    "triangles": 43480,
     "objects": {
-      "Body": 26344,
+      "Body": 26488,
       "Glass": 1272,
       "ArchLips": 960,
       "Light_Head_L": 96,
@@ -62,7 +62,7 @@
     }
   },
   "dimensions_m": [
-    2.046,
+    2.1,
     4.6,
     1.015
   ],
@@ -71,5 +71,5 @@
     "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_rear34.png",
     "D:\\animation\\apex-drive-3d\\blender\\previews\\supercar_side.png"
   ],
-  "seconds": 7.3
+  "seconds": 5.9
 }

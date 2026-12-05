@@ -137,7 +137,7 @@ export const SUPERCAR: CarConfig = {
     { half: [0.98, 0.22, 2.22], offset: [0, 0.40, 0] },
     { half: [0.62, 0.18, 0.9], offset: [0, 0.92, 0] },
   ],
-  wheel: { radius: 0.345, track: 1.70, axleFront: 1.295, axleRear: -1.405, connectionY: 0.56 },
+  wheel: { radius: 0.345, track: 1.68, axleFront: 1.295, axleRear: -1.405, connectionY: 0.56 },
   suspension: { ...SPORTS.suspension, stiffness: 38, compression: 3.8, relaxation: 5.0, antiRollFront: 30000, antiRollRear: 22000 },
   tyres: { ...SPORTS.tyres, gripFront: 1.55, gripRear: 1.55 },
   engine: {
