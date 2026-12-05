@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Apex Drive 3D — results + race board (dev)</title>
+    <style>html,body{margin:0;height:100%;background:#3a4a3a}#hud{position:fixed;top:120px;left:16px;z-index:20}</style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <script type="module">
+      import { Results } from '/src/ui/Results.ts';
+      import { RaceBoard } from '/src/ui/RaceBoard.ts';
+      const race = (lap, cp, position, finished = false, totalMs = null, bestLapMs = null) => ({ lap, cp, finished, totalMs, bestLapMs, lastLapMs: bestLapMs, position });
+      const P = (id, name, car, paint, r) => ({ id, name, car, paint, connected: true, host: id === 'a', ready: true, slot: 0, race: r });
+      window.__room = {
+        code: 'ABCDEF', phase: 'racing', laps: 3, startAt: 0, results: null,
+        players: [
+          P('a', 'Alice', 'muscle', null, race(1, 4, 2, false, null, 41250)),
+          P('b', 'Bob', 'sports', 0x8a0a0e, race(2, 1, 1, false, null, 40120)),
+          P('c', 'Chandra', 'van', 0xd8d8d4, race(0, 7, 4)),
+          P('d', 'Dmitri the Unstoppable', 'sedan', null, race(1, 2, 3, false, null, 43001)),
+        ],
+      };
+      const board = new RaceBoard(document.getElementById('hud'));
+      board.update(window.__room, 'a');
+      window.__t = {
+        board: (room) => board.update(room, 'a'),
+        openResults: (room, isHost) => {
+          window.__calls = [];
+          window.__res = Results.open(document.body, { room, you: 'a', isHost,
+            onRestart: () => window.__calls.push('restart'), onLobby: () => window.__calls.push('lobby'), onLeave: () => window.__calls.push('leave') });
+          return true;
+        },
+        update: (room, isHost) => window.__res.update(room, isHost),
+        close: () => window.__res.close(),
+        calls: () => window.__calls,
+      };
+    </script>
+  </body>
+</html>
