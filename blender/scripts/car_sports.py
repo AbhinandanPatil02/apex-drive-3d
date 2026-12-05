@@ -65,7 +65,7 @@ SPEC = dict(
             (-0.58, -0.76, 0.19, 0.17, 0.32, 0.30, 0.3)],
     diffuser=[(-0.72, 0.72, 0.30, 0.30, 0.40, 0.40, 0.05)],
     splitter=(1.50, 0.30, 0.15),                     # width, depth, height
-    skirts=(0.87, 0.175, -1.05, 1.15),               # x, z, y range between the wheels
+    skirts=(0.885, 0.20, -0.92, 0.93, 0.13, 0.075),  # x, z, y range between the wheels, height, thickness: bold lower border
     wing=(1.50, 0.26, 2.02, 1.12, 0.95),             # span, chord, y, z, strut base z
     vents=[],                                       # no vents: clean body
     exhaust_x=(0.50, 0.40, -0.40, -0.50),                          # quad tips

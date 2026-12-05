@@ -939,9 +939,11 @@ def build_aero(spec, M, col):
         for sx in (1, -1):  # end plates
             box(bm, Vector((sx * (w / 2 - 0.01), -L / 2 + 0.14, z + 0.035)), (0.012, 0.20, 0.07), 0, bevel=0.003)
     if "skirts" in spec:
-        x, z, y0, y1 = spec["skirts"]
+        # side skirt: the dark "border" along the bottom of the body; optional height / thickness
+        x, z, y0, y1, *hw = spec["skirts"]
+        h, t = (hw + [0.06, 0.05])[:2] if len(hw) < 2 else hw
         for sx in (1, -1):
-            box(bm, Vector((sx * x, (y0 + y1) / 2, z)), (0.05, y1 - y0, 0.06), 0, bevel=0.01)
+            box(bm, Vector((sx * x, (y0 + y1) / 2, z)), (t, y1 - y0, h), 0, bevel=min(0.012, h * 0.2))
     if "wing" in spec:
         span, chord, y, z, strut_z = spec["wing"]
         rot = Matrix.Rotation(math.radians(-8), 4, "X")  # angle of attack
