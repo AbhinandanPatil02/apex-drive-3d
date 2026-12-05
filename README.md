@@ -136,8 +136,7 @@ compressed on the GPU. If one is missing it falls back to the JPG; add `?ktx2=0`
 | Command | What it runs |
 |---|---|
 | `npm test` | The full Playwright suite (desktop and phone emulation, real multiplayer server). It starts Vite and wrangler by itself and takes about 6 min |
-| `.
-ode_modules.binplaywright.cmd test tests/cars.spec.ts` | One spec (use the local binary, not `npx`, so nothing is cached on C:) |
+| `.\node_modules\.bin\playwright.cmd test tests/cars.spec.ts` | One spec (use the local binary, not `npx`, so nothing is cached on C:) |
 | `npm run test:mp` | Multiplayer specs only |
 | `npm run test:physics`, `npm run test:logic`, `npm run test:server` | Quick Node checks: vehicle physics, checkpoint and lap logic, room server |
 | `npm run budget` | Asset budgets (see above) |
@@ -149,8 +148,7 @@ Screenshots from test runs go to `test-shots/`.
 Not done yet. Animation-9a and I can do the whole deployment once you provide these:
 
 1. **A Cloudflare account** (the free plan is enough; Durable Objects with SQLite storage are included). Then type
-   `! .
-ode_modules\.bin\wrangler.cmd login` in this session once, to sign in in the browser. Its login is stored
+   `! .\node_modules\.bin\wrangler.cmd login` in this session once, to sign in in the browser. Its login is stored
    under `D:\dev-cache\config`, not on C:.
 2. **A GitHub repository** for the code: an empty repo plus `gh auth login`, or tell us its URL.
 3. **A Cloudflare Pages project name** for the game site, e.g. `apex-drive-3d` → `https://apex-drive-3d.pages.dev`.
