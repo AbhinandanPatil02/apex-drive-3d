@@ -43,6 +43,7 @@ const PARAMS: Param[] = [
   p('Steer rate (locks/s)', 'steering.rate', 0.5, 8, 0.1),
   p('Steer return rate', 'steering.returnRate', 0.5, 8, 0.1),
   p('Yaw damping', 'steering.yawDamping', 0, 2, 0.05),
+  p('Nitro push (m/s²)', 'nitro.accel', 0, 12, 0.1),
   p('Drag area', 'aero.dragArea', 0.1, 1, 0.01),
   p('Downforce', 'aero.downforce', 0, 3, 0.05),
   p('Final drive', 'gearbox.finalDrive', 2.5, 5, 0.05),

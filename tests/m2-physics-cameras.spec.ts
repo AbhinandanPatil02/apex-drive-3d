@@ -113,3 +113,19 @@ test('M2: hitting a guardrail is a crash', async ({ page }) => {
   expect((await state(page)).offroad).toBe(0);
   expect(problems, problems.join('\n')).toEqual([]);
 });
+
+test('nitro: Shift boosts, shows flames, drains the meter', async ({ page }) => {
+  const problems: string[] = [];
+  await boot(page, problems);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1500);
+  await page.keyboard.down('ShiftLeft');
+  await page.waitForTimeout(1500);
+  const s = (await state(page)) as ApexState & { boost: number; boosting: boolean };
+  await page.screenshot({ path: 'test-results/m3-nitro.png' });
+  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.up('KeyW');
+  expect(s.boosting).toBe(true);
+  expect(s.boost).toBeLessThan(0.8);
+  expect(problems, problems.join('\n')).toEqual([]);
+});

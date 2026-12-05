@@ -39,6 +39,9 @@ export class CameraRig {
   mode: CameraMode = 'chaseFar';
   settings: CameraSettings = { distance: 1, height: 1, sensitivity: 1 };
   shake = 0; // externally driven 0..1
+  /** nitro 0..1: widens FOV for a sense of speed */
+  boost = 0;
+  private boostFov = 0;
 
   private orbitYaw = 0;
   private orbitPitch = 0;
@@ -105,6 +108,7 @@ export class CameraRig {
   }
 
   update(dt: number, car: CarView) {
+    this.boostFov += (this.boost * 9 - this.boostFov) * (1 - Math.exp(-dt * (this.boost > this.boostFov / 9 ? 5 : 2)));
     this.time += dt;
     // orbit springs back after release
     if (!this.dragging) {
@@ -157,7 +161,7 @@ export class CameraRig {
       targetPos = this.pos.clone();
       const m = new THREE.Matrix4().lookAt(targetPos, this.look, UP);
       targetQuat = new THREE.Quaternion().setFromRotationMatrix(m);
-      fov = c.fov + Math.min(Math.abs(car.speed) * 0.1, 10);
+      fov = c.fov + Math.min(Math.abs(car.speed) * 0.1, 10) + this.boostFov;
     } else {
       const local = this.mode === 'hood' ? car.hood : car.cockpit;
       targetPos = new THREE.Vector3(...local).applyQuaternion(car.quat).add(car.pos);
@@ -165,7 +169,7 @@ export class CameraRig {
       const look = new THREE.Quaternion().setFromEuler(new THREE.Euler(-this.orbitPitch * 0.6, this.orbitYaw, 0, 'YXZ'));
       const facing = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI); // camera looks down -Z
       targetQuat = car.quat.clone().multiply(look).multiply(facing);
-      fov = this.mode === 'cockpit' ? 70 : 66;
+      fov = (this.mode === 'cockpit' ? 70 : 66) + this.boostFov * 0.7;
       near = 0.04;
       this.initialised = true;
       this.pos.copy(targetPos);

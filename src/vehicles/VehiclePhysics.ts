@@ -1,4 +1,4 @@
-﻿import type RAPIER_NS from '@dimforge/rapier3d-compat';
+import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { CarConfig } from '../config/cars.ts';
 
 type Rapier = typeof RAPIER_NS;
@@ -8,6 +8,8 @@ export interface DriveInput {
   brake: number; // 0..1 (also reverse when stopped)
   steer: number; // -1 (right) .. 1 (left)
   handbrake: boolean;
+  /** nitro boost held */
+  boost?: boolean;
 }
 
 /** What the tyre is touching. Provided by the track (asphalt, grass, ...). */
@@ -56,6 +58,10 @@ export class VehiclePhysics {
   impact = 0;
   /** decaying 0..1 "recent crash" level */
   crash = 0;
+  /** nitro meter 0..1 */
+  boost = 1;
+  boosting = false;
+  private boostCooldown = 0;
   private shiftTimer = 0;
   private reverseHold = 0;
   private readonly world: RAPIER_NS.World;
@@ -259,7 +265,16 @@ export class VehiclePhysics {
     }
 
     let driveForce = 0;
-    const limiter = this.rpm >= cfg.engine.redlineRpm + 150 || this.speedKmh >= (this.gear < 0 ? 40 : cfg.maxSpeedKmh);
+    // ---- nitro: meter drains while held, recharges after a short pause; lifts the speed cap
+    this.boosting = !!input.boost && this.boost > 0.01 && this.gear > 0 && throttle > 0.2 && this.shiftTimer === 0;
+    if (this.boosting) {
+      this.boost = Math.max(0, this.boost - dt / cfg.nitro.duration);
+      this.boostCooldown = 1.2;
+    } else if ((this.boostCooldown -= dt) <= 0) {
+      this.boost = Math.min(1, this.boost + dt / cfg.nitro.recharge);
+    }
+    const topSpeed = cfg.maxSpeedKmh + (this.boosting ? cfg.nitro.extraTopSpeedKmh : 0);
+    const limiter = this.rpm >= cfg.engine.redlineRpm + 150 || this.speedKmh >= (this.gear < 0 ? 40 : topSpeed);
     if (throttle > 0 && this.shiftTimer === 0 && !limiter) {
       const torque = this.torqueAt(this.rpm) * throttle;
       driveForce = (torque * ratio * gb.finalDrive * gb.efficiency) / cfg.wheel.radius;
@@ -302,10 +317,10 @@ export class VehiclePhysics {
     // and self-centres smoothly. Digital keys therefore give progressive, smooth turn-in.
     const target = Math.max(-1, Math.min(1, input.steer));
     const turningIn = Math.abs(target) > Math.abs(this.steerInput) && Math.sign(target) === Math.sign(this.steerInput || target);
-    const hands = 0.55 + 0.45 / (1 + absSpeed / 30);
+    const hands = 0.7 + 0.3 / (1 + absSpeed / 40);
     const rate = (turningIn ? st.rate : st.returnRate) * hands;
-    const desiredVel = Math.max(-rate, Math.min(rate, (target - this.steerInput) * 7));
-    this.steerVel += (desiredVel - this.steerVel) * Math.min(1, dt * 12);
+    const desiredVel = Math.max(-rate, Math.min(rate, (target - this.steerInput) * 16));
+    this.steerVel += (desiredVel - this.steerVel) * Math.min(1, dt * 30);
     this.steerInput = Math.max(-1, Math.min(1, this.steerInput + this.steerVel * dt));
     if (target === 0 && Math.abs(this.steerInput) < 0.002) this.steerInput = this.steerVel = 0;
     this.steerAngle = this.steerInput * maxA;
@@ -359,6 +374,15 @@ export class VehiclePhysics {
       const maxImpulse = cfg.mass * hmag;
       const imp = Math.min(decelForce * dt, maxImpulse * 0.5);
       if (hmag > 0.05) this.body.applyImpulse({ x: (-v.x / hmag) * imp, y: 0, z: (-v.z / hmag) * imp }, true);
+    }
+    // nitro thrust (only with driven wheels on the ground)
+    if (this.boosting && this.speedKmh < topSpeed) {
+      let grounded = 0;
+      for (let i = 0; i < 4; i++) if (this.ctrl.wheelIsInContact(i)) grounded++;
+      if (grounded >= 2) {
+        const imp = cfg.mass * cfg.nitro.accel * dt;
+        this.body.applyImpulse({ x: fwd.x * imp, y: 0, z: fwd.z * imp }, true);
+      }
     }
     const down = cfg.aero.downforce * this.speed * this.speed * dt;
     this.body.applyImpulse({ x: -up.x * down, y: -up.y * down, z: -up.z * down }, true);
@@ -414,6 +438,8 @@ export class VehiclePhysics {
     this.steerAngle = this.steerInput = this.steerVel = 0;
     this.rpm = this.cfg.engine.idleRpm;
     this.crash = 0;
+    this.boost = 1;
+    this.boosting = false;
   }
 
   dispose() {

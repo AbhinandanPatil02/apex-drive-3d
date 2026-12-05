@@ -1,5 +1,5 @@
 export type Action =
-  | 'accelerate' | 'brake' | 'left' | 'right' | 'handbrake'
+  | 'accelerate' | 'brake' | 'left' | 'right' | 'handbrake' | 'boost'
   | 'headlights' | 'indicatorLeft' | 'indicatorRight' | 'hazards' | 'camera' | 'reset' | 'pause';
 
 export const DEFAULT_BINDINGS: Record<Action, string[]> = {
@@ -8,6 +8,7 @@ export const DEFAULT_BINDINGS: Record<Action, string[]> = {
   left: ['KeyA', 'ArrowLeft'],
   right: ['KeyD', 'ArrowRight'],
   handbrake: ['Space'],
+  boost: ['ShiftLeft', 'ShiftRight'],
   headlights: ['KeyL'], // Shift+L = high beams
   indicatorLeft: ['KeyQ'],
   indicatorRight: ['KeyE'],

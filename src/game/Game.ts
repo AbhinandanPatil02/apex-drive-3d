@@ -1,4 +1,4 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, type CarConfig } from '../config/cars.ts';
 import { Keyboard } from '../controls/Keyboard.ts';
@@ -144,6 +144,7 @@ export class Game {
     this.input.brake = approach(this.input.brake, k.isDown('brake') ? 1 : 0, 7, 12);
     this.input.steer = (k.isDown('left') ? 1 : 0) - (k.isDown('right') ? 1 : 0);
     this.input.handbrake = k.isDown('handbrake');
+    this.input.boost = k.isDown('boost');
     for (const { action, shift } of k.takePresses()) {
       if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
@@ -189,7 +190,9 @@ export class Game {
     // camera shake: rough ground scales with speed, crashes spike it
     const roughShake = p.roughness * Math.min(1, Math.abs(p.speed) / 25) * 0.55;
     this.shake = Math.max(this.shake * Math.exp(-dt * 6), roughShake, p.crash);
-    this.rig.shake = this.shake;
+    this.rig.shake = Math.max(this.shake, p.boosting ? 0.08 : 0);
+    this.rig.boost = p.boosting ? 1 : 0;
+    this.car.model.setBoost(p.boosting, dt);
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
@@ -215,7 +218,7 @@ export class Game {
         const t = p.body.translation();
         return {
           speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, pos: [t.x, t.y, t.z], steer: p.steerAngle,
-          lights: { ...this.lights }, camera: this.rig.mode, offroad: p.offroadWheels, crash: p.crash,
+          lights: { ...this.lights }, camera: this.rig.mode, boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels, crash: p.crash,
           camPos: this.camera.position.toArray(),
         };
       },

@@ -37,6 +37,8 @@ export class CarModel {
   private steeringBase = new THREE.Quaternion();
   private lights: { part: LightPart; mat: THREE.MeshStandardMaterial }[] = [];
   readonly wheelRest: THREE.Vector3[] = [];
+  private flames: THREE.Mesh[] = [];
+  private flameT = 0;
 
   static async create(url: string, paint?: THREE.ColorRepresentation) {
     const src = await loadGltfScene(url);
@@ -76,6 +78,7 @@ export class CarModel {
       this.wheels.push(wheel);
       this.pivots.push(pivot);
     }
+    this.buildFlames(scene, byName.get('Exhaust'));
     this.steeringWheel = byName.get('SteeringWheel');
     if (this.steeringWheel) this.steeringBase.copy(this.steeringWheel.quaternion);
   }
@@ -106,6 +109,45 @@ export class CarModel {
       if (part) this.lights.push({ part, mat });
     }
     return mat;
+  }
+
+  /** Nitro exhaust flames: additive cones at the tailpipe tips (hidden until boosting). */
+  private buildFlames(scene: THREE.Object3D, exhaust?: THREE.Object3D) {
+    scene.updateMatrixWorld(true);
+    const box = exhaust ? new THREE.Box3().setFromObject(exhaust) : new THREE.Box3(new THREE.Vector3(-0.3, 0.3, -2.2), new THREE.Vector3(0.3, 0.4, -2.1));
+    const inv = new THREE.Matrix4().copy(scene.matrixWorld).invert();
+    box.applyMatrix4(inv);
+    const y = (box.min.y + box.max.y) / 2;
+    const z = box.min.z - 0.02;
+    const xs = box.max.x - box.min.x > 0.35 ? [box.min.x + 0.06, box.max.x - 0.06] : [(box.min.x + box.max.x) / 2];
+    const outer = new THREE.ConeGeometry(0.1, 0.95, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.47);
+    const inner = new THREE.ConeGeometry(0.055, 0.5, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.25);
+    const mk = (color: number, opacity: number) => new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    });
+    for (const x of xs) {
+      const o = new THREE.Mesh(outer, mk(0x3d7bff, 0.75));
+      const i = new THREE.Mesh(inner, mk(0xfff0c8, 0.95));
+      for (const m of [o, i]) {
+        m.position.set(x, y, z);
+        m.visible = false;
+        m.renderOrder = 5;
+        scene.add(m);
+        this.flames.push(m);
+      }
+    }
+  }
+
+  setBoost(on: boolean, dt: number) {
+    this.flameT += dt;
+    for (let k = 0; k < this.flames.length; k++) {
+      const f = this.flames[k];
+      f.visible = on;
+      if (on) {
+        const flick = 0.75 + 0.25 * Math.sin(this.flameT * 55 + k * 1.7) + 0.15 * Math.sin(this.flameT * 23 + k);
+        f.scale.set(1, 1, flick);
+      }
+    }
   }
 
   /** Update wheel pose: suspension offset (local Y), steering and spin. */

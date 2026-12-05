@@ -113,13 +113,42 @@ run(w, { ...idle, throttle: 0.4, steer: 1 }, 0.8, undefined, () => trace.push(w.
 const at = (s: number) => trace[Math.round(s * 60) - 1];
 let maxJump = 0;
 for (let i = 1; i < trace.length; i++) maxJump = Math.max(maxJump, trace[i] - trace[i - 1]);
-check('steering eases in', at(0.1) < 0.35 && at(0.3) > 0.4 && at(0.8) > 0.95,
-  `pos @0.1s=${at(0.1).toFixed(2)} @0.3s=${at(0.3).toFixed(2)} @0.8s=${at(0.8).toFixed(2)}`);
-check('no steering jumps', maxJump < 0.06, `max change per step ${maxJump.toFixed(3)}`);
+check('steering is quick', at(0.05) > 0.08 && at(0.25) > 0.85,
+  `pos @0.05s=${at(0.05).toFixed(2)} @0.15s=${at(0.15).toFixed(2)} @0.25s=${at(0.25).toFixed(2)}`);
+check('no steering jumps', maxJump < 0.12, `max change per step ${maxJump.toFixed(3)}`);
 const yawTrace: number[] = [];
 run(w, { ...idle, throttle: 0.4 }, 1.2, undefined, () => yawTrace.push(w.car.body.angvel().y));
 check('self-centres after release', Math.abs(w.car.steerInput) < 0.02 && Math.abs(yawTrace[yawTrace.length - 1]) < 0.15,
   `pos=${w.car.steerInput.toFixed(3)} yaw=${yawTrace[yawTrace.length - 1].toFixed(3)} rad/s`);
+
+// ---------------- turn response: how fast the car itself rotates at 60 and 100 km/h
+for (const kmh of [60, 100]) {
+  const tw = flatWorld();
+  run(tw, idle, 1);
+  speedUp(tw, kmh);
+  const yaws: number[] = [];
+  run(tw, { ...idle, throttle: 0.5, steer: 1 }, 1.5, undefined, () => yaws.push(tw.car.body.angvel().y));
+  const steady = Math.max(...yaws.slice(-30));
+  const t80 = (yaws.findIndex((y) => y >= steady * 0.8) + 1) / 60;
+  check(`turn response @${kmh}`, t80 < 0.55 && steady > (kmh === 60 ? 0.55 : 0.3),
+    `yaw rate ${steady.toFixed(2)} rad/s (${(steady * 57.3).toFixed(0)}°/s), 80% reached in ${t80.toFixed(2)} s`);
+}
+
+// ---------------- nitro boost
+{
+  const a = flatWorld();
+  run(a, idle, 1);
+  const tPlain = speedUp(a, 150);
+  const b = flatWorld();
+  run(b, idle, 1);
+  const tBoost = run(b, { ...idle, throttle: 1, boost: true }, 20, () => b.car.speedKmh >= 150);
+  check('nitro accelerates harder', tBoost < tPlain * 0.85 && b.car.boost < 1,
+    `0-150: ${tPlain.toFixed(2)} s plain, ${tBoost.toFixed(2)} s with nitro, meter ${(b.car.boost * 100).toFixed(0)}%`);
+  run(b, { ...idle, throttle: 1, boost: true }, 10);
+  check('nitro runs out', b.car.boost < 0.02 && !b.car.boosting, `meter ${(b.car.boost * 100).toFixed(0)}%`);
+  run(b, { ...idle, throttle: 0.3 }, 6);
+  check('nitro recharges', b.car.boost > 0.4, `meter ${(b.car.boost * 100).toFixed(0)}% after 6 s`);
+}
 
 // ---------------- cornering scrub: steering bleeds speed
 w = flatWorld();

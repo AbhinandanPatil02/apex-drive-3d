@@ -1,4 +1,4 @@
-﻿// Per-car tuning. Units: metres, kilograms, newtons, seconds, radians.
+// Per-car tuning. Units: metres, kilograms, newtons, seconds, radians.
 // Axes (three.js / physics): +Y up, +Z forward, +X = car's left. Car origin = centre of footprint on the ground.
 
 export type Vec3 = [number, number, number];
@@ -62,6 +62,8 @@ export interface CarConfig {
   };
   /** rolling resistance comes from the surface under each tyre (see trackLayout SURFACES) */
   aero: { dragArea: number; downforce: number };
+  /** nitro boost: seconds of full boost, seconds to refill, extra push (m/s²), extra top speed */
+  nitro: { duration: number; recharge: number; accel: number; extraTopSpeedKmh: number };
   maxSpeedKmh: number;
   cameras: { cockpit: Vec3; hood: Vec3 };
 }
@@ -88,7 +90,7 @@ export const SPORTS: CarConfig = {
     antiRollFront: 26000,
     antiRollRear: 18000,
   },
-  tyres: { gripFront: 1.25, gripRear: 1.2, handbrakeGripRear: 0.55, sideStiffness: 1.0, scrub: 0.14, steerDrag: 0.05 },
+  tyres: { gripFront: 1.4, gripRear: 1.38, handbrakeGripRear: 0.55, sideStiffness: 1.0, scrub: 0.14, steerDrag: 0.05 },
   engine: {
     torqueCurve: [
       [900, 230], [2000, 330], [3500, 400], [5000, 420], [6200, 400], [7000, 360], [7400, 300],
@@ -108,8 +110,9 @@ export const SPORTS: CarConfig = {
   },
   drive: 'RWD',
   brakes: { maxForce: 21000, frontBias: 0.64, handbrakeForce: 5200 },
-  steering: { maxAngle: 0.56, highSpeedAngle: 0.045, fadeSpeed: 9, rate: 2.4, returnRate: 3.4, yawDamping: 0.35 },
+  steering: { maxAngle: 0.58, highSpeedAngle: 0.06, fadeSpeed: 12, rate: 6, returnRate: 6.5, yawDamping: 0.12 },
   aero: { dragArea: 0.39, downforce: 0.55 },
+  nitro: { duration: 4, recharge: 9, accel: 4.5, extraTopSpeedKmh: 32 },
   maxSpeedKmh: 268,
   cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },
 };

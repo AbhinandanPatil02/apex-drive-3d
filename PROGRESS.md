@@ -7,7 +7,7 @@ Overall: **M0–M2 done** (~22% of total work). Estimate remaining: ~29–41 wor
 | M0 | Machine check & setup | ✅ Done 2026-12-05 | — |
 | M1 | First drivable slice (sports car GLB, test track, Three.js scene, Rapier vehicle, keyboard) | ✅ Done 2026-12-05 | — |
 | M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
-| M3 | Full environment + supercar + sedan | ⏳ Next | 8–12 h |
+| M3 | Full environment + supercar + sedan | ⏳ In progress | 8–12 h |
 | M4 | Lights, HUD, settings, audio | ⬜ | 4–6 h |
 | M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
@@ -108,6 +108,19 @@ Scope included the user's requests: bumpy off-road, crashing into guardrails, sp
   to meet the Low budget (200k).
 - Cockpit: low coupé roofline fills the top of the view; headliner is very dark → lighten in the M3 car polish.
 - Camera settings (distance/height/sensitivity) exist in code; the settings UI comes in M4.
+
+## Post-M2 tuning (user feedback) ✅
+- **Steering**: first smoothed (eased input), then on feedback "too slow" made quick: full lock in 0.25 s, starts
+  responding within one frame, self-centres in ~0.2 s. More lock at speed (fade 12 m/s), tyre grip +12%, light yaw
+  damping. Turn rate: 35°/s at 60 km/h, 25°/s at 100 km/h (grip-limited, ~1 g).
+- **Nitro boost** (hold Shift): +4.5 m/s² push, +32 km/h top speed, 4 s of boost, refills in 9 s after a 1.2 s pause.
+  Blue exhaust flames, FOV kick, light shake, HUD meter. 0–150 km/h: 8.2 s → 4.8 s.
+- Tests: physics 28/28 (new: steering quick/no jumps/self-centre, turn response @60/@100, nitro ×3), Playwright 5/5.
+
+## M3 — Full environment + cars ⏳ In progress
+Plan: (1) world layout JSON: ~2 km circuit, 6-car grid, hill road with real elevation, larger terrain;
+(2) Blender kits (visible window): props, buildings, vegetation; (3) checkpoints + Day/Night presets;
+(4) supercar + sedan from the parametric car builder.
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).

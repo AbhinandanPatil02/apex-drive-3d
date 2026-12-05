@@ -30,6 +30,7 @@ export class DebugHud {
       `<div style="font-size:30px;font-weight:600;letter-spacing:-0.5px">${p.speedKmh.toFixed(0)}<span style="font-size:13px;color:#9aa4b1"> km/h</span></div>` +
       `<div>GEAR <b>${p.gearLabel}</b> &nbsp; ${Math.round(p.rpm)} rpm</div>` +
       `<div style="height:4px;background:#2a2f36;border-radius:2px;margin:4px 0"><div style="height:4px;width:${rpmPct}%;background:${rpmPct > 92 ? '#e5484d' : '#d9dde3'};border-radius:2px"></div></div>` +
+      `<div style="display:flex;align-items:center;gap:6px;margin:2px 0 4px"><span style="font-size:10px;letter-spacing:.08em;color:${p.boosting ? '#7fd3ff' : '#9aa4b1'}">NITRO</span><div style="flex:1;height:5px;background:#2a2f36;border-radius:3px"><div style="height:5px;width:${(p.boost * 100).toFixed(0)}%;background:${p.boosting ? '#7fd3ff' : '#3d8fd1'};border-radius:3px"></div></div></div>` +
       `<div style="color:#9aa4b1">${this.fps} fps · ${extra}</div>`;
   }
 }
