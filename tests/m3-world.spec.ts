@@ -56,6 +56,11 @@ test('M3 world: grid spawn, hill road elevation, budgets, clean console', async 
   expect(s3.speedKmh).toBeGreaterThan(20);
   await page.screenshot({ path: 'test-shots/m3-hill-drive.png' });
 
+  const scen = await page.evaluate(() => (window as unknown as { __apex: { scenery: () => Record<string, number> } }).__apex.scenery());
+  console.log('scenery', JSON.stringify(scen));
+  expect(scen.SM_PitGarage).toBe(1);
+  expect(scen.SM_Grandstand).toBe(1);
+  expect((scen.SM_Tree_Pine ?? 0) + (scen.SM_Tree_Pine_LOD1 ?? 0)).toBeGreaterThan(500);
   console.log('render stats at grid', st0, 'on hill', await stats(page), 'heights', { lowY, top: s2.pos[1] });
   expect(st0.calls).toBeLessThan(200);
   expect(st0.triangles).toBeLessThan(500_000);

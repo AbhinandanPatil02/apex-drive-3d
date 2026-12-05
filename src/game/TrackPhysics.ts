@@ -2,6 +2,7 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { TrackLayout } from './trackLayout.ts';
+import { COLLIDERS, type Placement } from './scenery.ts';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -9,7 +10,7 @@ type Rapier = typeof RAPIER_NS;
 export const RAIL_OFFSET = 9.0;
 export const RAIL_HEIGHT = 0.78;
 
-export function buildTrackPhysics(R: Rapier, world: RAPIER_NS.World, layout: TrackLayout) {
+export function buildTrackPhysics(R: Rapier, world: RAPIER_NS.World, layout: TrackLayout, scenery: Placement[] = []) {
   // ground: one heightfield over the whole drivable area (roads flat across, embankments, bumpy grass, hills)
   const hf = layout.heightfield;
   const { nrows, ncols, heights } = layout.buildHeights();
@@ -50,6 +51,27 @@ export function buildTrackPhysics(R: Rapier, world: RAPIER_NS.World, layout: Tra
           .setFriction(0.22)
           .setRestitution(0.05),
       );
+    }
+  }
+
+  // scenery: static colliders for buildings, poles, barriers, signs, tree trunks, rocks (inside the drivable area)
+  const hfMaxX = hf.minX + hf.sizeX;
+  const hfMaxZ = hf.minZ + hf.sizeZ;
+  for (const p of scenery) {
+    const shapes = COLLIDERS[p.asset];
+    if (!shapes || p.x < hf.minX || p.x > hfMaxX || p.z < hf.minZ || p.z > hfMaxZ) continue;
+    const q = { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) };
+    const cs = Math.cos(p.yaw);
+    const sn = Math.sin(p.yaw);
+    for (const s of shapes) {
+      const [ox, oy, oz] = s.offset.map((v) => v * p.scale);
+      // rotate the local offset by yaw (three.js Y rotation)
+      const wx = p.x + ox * cs + oz * sn;
+      const wz = p.z - ox * sn + oz * cs;
+      const desc = s.kind === 'box'
+        ? R.ColliderDesc.cuboid(s.half[0] * p.scale, s.half[1] * p.scale, s.half[2] * p.scale)
+        : R.ColliderDesc.cylinder(s.halfH * p.scale, s.r * p.scale);
+      world.createCollider(desc.setTranslation(wx, p.y + oy, wz).setRotation(q).setFriction(0.5).setRestitution(0.05));
     }
   }
 }

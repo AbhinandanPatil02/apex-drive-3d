@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { TrackLayout, type Road } from './trackLayout.ts';
 import { RAIL_HEIGHT, buildTrackPhysics } from './TrackPhysics.ts';
+import { buildScenery, type Placement } from './scenery.ts';
+import { SceneryView } from './SceneryView.ts';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -16,18 +18,52 @@ export class TestTrack {
   readonly group = new THREE.Group();
   readonly layout = new TrackLayout();
   readonly spawn = { pos: new THREE.Vector3(), yaw: 0 };
+  readonly scenery: Placement[];
+  /** resolves once the Blender kits are loaded and placed */
+  readonly ready: Promise<void>;
+  view?: SceneryView;
   private readonly tex = new THREE.TextureLoader();
 
   constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number) {
     this.group.name = 'World';
-    buildTrackPhysics(R, world, this.layout);
+    this.scenery = buildScenery(this.layout);
+    buildTrackPhysics(R, world, this.layout, this.scenery);
     this.buildTerrain(anisotropy);
+    this.buildPads(anisotropy);
     this.buildRoads(anisotropy);
     this.buildGridAndStart();
     this.buildRails();
     const slot = this.layout.gridSlots()[0];
     this.spawn.pos.copy(slot.pos);
     this.spawn.yaw = slot.yaw;
+    this.ready = SceneryView.create(this.scenery).then((v) => {
+      this.view = v;
+      this.group.add(v.group);
+    });
+  }
+
+  /** Call every frame (tree LOD around the camera). */
+  update(dt: number, camPos: THREE.Vector3) {
+    this.view?.update(dt, camPos);
+  }
+
+  /** Concrete slabs for the flat pads (pit apron, building bases). */
+  private buildPads(anisotropy: number) {
+    const conc = this.loadPbr('asphalt_track', '2k', 1, anisotropy);
+    conc.color.setRGB(1.45, 1.42, 1.36); // brighter, concrete-like
+    conc.polygonOffset = true;
+    conc.polygonOffsetFactor = -1;
+    for (const p of this.layout.pads) {
+      const g = new THREE.PlaneGeometry(p.hw * 2, p.hd * 2).rotateX(-Math.PI / 2);
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * p.hw / 4, uv.getY(i) * p.hd / 4);
+      const m = new THREE.Mesh(g, conc);
+      m.position.set(p.x, p.h + 0.018, p.z);
+      m.rotation.y = Math.atan2(p.sin, p.cos);
+      m.receiveShadow = true;
+      m.name = `Pad_${p.id}`;
+      this.group.add(m);
+    }
   }
 
   private loadPbr(dir: string, res: string, repeat: number, anisotropy: number) {
@@ -97,7 +133,7 @@ export class TestTrack {
         let y = h[j * nx + i];
         // sit just under the road ribbons where the ground is road
         const n = L.nearest(x, z);
-        if (n && n.dist < L.roads[n.road].half + 1.2) y -= near ? 0.06 : 0.12;
+        if ((n && n.dist < L.roads[n.road].half + 1.2) || L.padAt(x, z, 1.2)) y -= near ? 0.06 : 0.12;
         pos.push(x, y - 0.01, z);
       }
     }

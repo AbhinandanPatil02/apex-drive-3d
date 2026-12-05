@@ -52,5 +52,38 @@
       "centreLine": true
     }
   ],
-  "grid": { "road": "circuit", "slots": 6, "firstGap": 9, "spacing": 8, "lateral": 2.8 }
+  "grid": { "road": "circuit", "slots": 6, "firstGap": 9, "spacing": 8, "lateral": 2.8 },
+  "pads": [
+    { "id": "pit", "x": 19, "z": 0, "w": 22.6, "d": 54, "yaw": 0 },
+    { "id": "tower", "x": 25, "z": 35, "w": 11, "d": 11, "yaw": 0 },
+    { "id": "grandstand", "x": -17.5, "z": 21, "w": 19, "d": 46, "yaw": 0 },
+    { "id": "sheds", "x": 38, "z": -33, "w": 12, "d": 20, "yaw": 0 }
+  ],
+  "scenery": {
+    "comment": "yaw in degrees; asset front (+Z in three) faces yaw. y comes from the terrain.",
+    "objects": [
+      { "asset": "SM_PitGarage", "x": 24, "z": 0, "yaw": -90 },
+      { "asset": "SM_ControlTower", "x": 25, "z": 35, "yaw": -90 },
+      { "asset": "SM_Grandstand", "x": -17.5, "z": 21, "yaw": 90 },
+      { "asset": "SM_Gantry_Start", "x": 0, "z": 40, "yaw": 180 },
+      { "asset": "SM_Shed", "x": 38, "z": -40, "yaw": -90 },
+      { "asset": "SM_Shed", "x": 38, "z": -27, "yaw": -90 },
+      { "asset": "SM_House", "x": 120, "z": -120, "yaw": 30 },
+      { "asset": "SM_Shed", "x": 133, "z": -104, "yaw": 30 },
+      { "asset": "SM_House", "x": -140, "z": 255, "yaw": -20 },
+      { "asset": "SM_House", "x": 410, "z": 100, "yaw": 75 },
+      { "asset": "SM_Cone", "x": 12, "z": -24, "yaw": 0 },
+      { "asset": "SM_Cone", "x": 12, "z": -21, "yaw": 0 },
+      { "asset": "SM_Cone", "x": 12, "z": 21, "yaw": 0 },
+      { "asset": "SM_Cone", "x": 12, "z": 24, "yaw": 0 }
+    ],
+    "pitWall": { "x": 8.3, "fromZ": -18, "toZ": 18 },
+    "streetlights": [
+      { "road": 0, "fromM": -90, "toM": 170, "every": 32, "sides": [1, -1], "offset": 3.4 },
+      { "road": 1, "fromM": 0, "toM": 70, "every": 35, "sides": [-1], "offset": 3.0 },
+      { "road": 1, "fromM": -70, "toM": 0, "every": 35, "sides": [-1], "offset": 3.0 }
+    ],
+    "vegetation": { "seed": 11, "spacing": 13, "clearRoad": 13, "clearCircuit": 20, "maxDist": 560, "density": 0.36,
+      "clearings": [{ "x": 80, "z": 120, "r": 75, "comment": "open infield meadow" }] }
+  }
 }

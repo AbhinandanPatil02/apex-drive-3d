@@ -44,7 +44,22 @@ export interface WorldData {
     rails: { from: number; to: number; side: number }[]; kerbs: boolean; centreLine: boolean;
   }[];
   grid: { road: string; slots: number; firstGap: number; spacing: number; lateral: number };
+  pads?: { id: string; x: number; z: number; w: number; d: number; yaw: number }[];
+  scenery?: Record<string, unknown>;
 }
+
+/** Flat concrete area (pit apron, building bases): level at height h, blended into the ground over 3 m. */
+export interface Pad {
+  id: string;
+  x: number;
+  z: number;
+  hw: number; // half width (local X)
+  hd: number; // half depth (local Z)
+  cos: number;
+  sin: number;
+  h: number;
+}
+const PAD_BLEND = 3;
 
 /** One road: centreline spline in XZ plus 1 m samples carrying the (smoothed) road height. */
 export class Road {
@@ -163,6 +178,7 @@ export class TrackLayout {
   readonly roads: Road[];
   readonly rails: RailSection[] = [];
   readonly heightfield: HeightfieldSpec;
+  readonly pads: Pad[] = [];
   /** packed (road << 20 | sample) per spatial cell */
   private grid = new Map<number, number[]>();
 
@@ -183,6 +199,13 @@ export class TrackLayout {
     this.roads.forEach((r, ri) => {
       if (data.roads[ri].kerbs) this.detectKerbs(r, ri);
     });
+    for (const p of data.pads ?? []) {
+      // level: the road height if a road is close (pit apron meets the track), else the terrain
+      const n = this.nearest(p.x, p.z);
+      const h = n && n.dist < 40 ? this.roads[n.road].samples[n.index].y : this.macro(p.x, p.z);
+      const a = (p.yaw * Math.PI) / 180;
+      this.pads.push({ id: p.id, x: p.x, z: p.z, hw: p.w / 2, hd: p.d / 2, cos: Math.cos(a), sin: Math.sin(a), h });
+    }
 
     // physics heightfield = bounding box of all roads + margin
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
@@ -343,7 +366,23 @@ export class TrackLayout {
     return this.nearest(x, z)?.dist ?? 1e3;
   }
 
+  /** Signed distance outside a pad's rectangle (<= 0 inside). */
+  padDistance(p: Pad, x: number, z: number) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    const lx = Math.abs(dx * p.cos - dz * p.sin) - p.hw;
+    const lz = Math.abs(dx * p.sin + dz * p.cos) - p.hd;
+    return lx > 0 || lz > 0 ? Math.hypot(Math.max(lx, 0), Math.max(lz, 0)) : Math.max(lx, lz);
+  }
+
+  /** The pad containing (x, z), if any (grow enlarges pads). */
+  padAt(x: number, z: number, grow = 0) {
+    for (const p of this.pads) if (this.padDistance(p, x, z) <= grow) return p;
+    return null;
+  }
+
   surfaceAt(x: number, z: number): Surface {
+    if (this.pads.length && this.padAt(x, z, 0.3)) return SURFACES.asphalt;
     const n = this.nearest(x, z);
     if (!n) return SURFACES.grass;
     const road = this.roads[n.road];
@@ -360,6 +399,16 @@ export class TrackLayout {
 
   /** Ground height using a precomputed candidate list (see sampleGrid). */
   private heightWith(x: number, z: number, cands: number[], bestPerRoad: Float64Array, idxPerRoad: Int32Array) {
+    const h = this.groundWith(x, z, cands, bestPerRoad, idxPerRoad);
+    for (const p of this.pads) {
+      const d = this.padDistance(p, x, z);
+      if (d <= 0) return p.h;
+      if (d < PAD_BLEND) return p.h + (h - p.h) * smoothstep(d / PAD_BLEND);
+    }
+    return h;
+  }
+
+  private groundWith(x: number, z: number, cands: number[], bestPerRoad: Float64Array, idxPerRoad: Int32Array) {
     const T = this.macro(x, z) + this.bumps(x, z);
     if (cands.length === 0) return T;
     bestPerRoad.fill(Infinity);
