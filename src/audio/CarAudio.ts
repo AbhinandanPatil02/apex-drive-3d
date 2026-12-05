@@ -50,6 +50,14 @@ export class CarAudio {
   private popTimer = 0;
   muted = false;
   volume = 0.8;
+  engineVolume = 0.8;
+  sfxVolume = 0.8;
+  /** engine on its own bus; everything else (tyres, wind, crashes, ambience, UI) on the effects bus */
+  private engineBus!: GainNode;
+  private sfxBus!: GainNode;
+  private amb?: { gain: GainNode; bed: GainNode; bedFilter: BiquadFilterNode };
+  private ambience: 'day' | 'night' = 'day';
+  private ambT = 1;
 
   constructor() {
     const start = () => {
@@ -78,6 +86,12 @@ export class CarAudio {
     this.master = ctx.createGain();
     this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(comp).connect(ctx.destination);
+    this.engineBus = ctx.createGain();
+    this.engineBus.gain.value = this.engineVolume;
+    this.engineBus.connect(this.master);
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = this.sfxVolume;
+    this.sfxBus.connect(this.master);
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     comp.connect(this.analyser);
@@ -106,9 +120,111 @@ export class CarAudio {
     lp.frequency.value = 520;
     const mg = ctx.createGain();
     mg.gain.value = 0;
-    osc.connect(lp).connect(mg).connect(this.master);
+    osc.connect(lp).connect(mg).connect(this.sfxBus);
     osc.start();
     this.motor = { gain: mg, osc };
+
+    // ambience: a soft outdoor air bed + scheduled birds (day) / crickets (night)
+    const ag = ctx.createGain();
+    ag.gain.value = 1;
+    ag.connect(this.sfxBus);
+    const bedSrc = ctx.createBufferSource();
+    bedSrc.buffer = this.noise;
+    bedSrc.loop = true;
+    bedSrc.playbackRate.value = 0.6;
+    const bedFilter = ctx.createBiquadFilter();
+    bedFilter.type = 'lowpass';
+    bedFilter.frequency.value = 520;
+    const bed = ctx.createGain();
+    bed.gain.value = 0.02;
+    bedSrc.connect(bedFilter).connect(bed).connect(ag);
+    bedSrc.start();
+    this.amb = { gain: ag, bed, bedFilter };
+    this.setAmbience(this.ambience);
+  }
+
+  /** Master / engine / effects volume (0..1) and mute; safe to call before audio has started. */
+  setVolumes(v: { master: number; engine: number; sfx: number; muted: boolean }) {
+    this.volume = v.master;
+    this.engineVolume = v.engine;
+    this.sfxVolume = v.sfx;
+    this.muted = v.muted;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(v.muted ? 0 : v.master, t, 0.05);
+    this.engineBus.gain.setTargetAtTime(v.engine, t, 0.05);
+    this.sfxBus.gain.setTargetAtTime(v.sfx, t, 0.05);
+  }
+
+  /** Day: airy bed + birdsong. Night: quieter, darker bed + crickets. */
+  setAmbience(a: 'day' | 'night') {
+    this.ambience = a;
+    if (!this.ctx || !this.amb) return;
+    const t = this.ctx.currentTime;
+    this.amb.bed.gain.setTargetAtTime(a === 'day' ? 0.022 : 0.014, t, 0.5);
+    this.amb.bedFilter.frequency.setTargetAtTime(a === 'day' ? 620 : 380, t, 0.5);
+    this.ambT = 0.5;
+  }
+
+  /** Short soft UI click (menus, buttons). */
+  uiClick() {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(1500, t);
+    o.frequency.exponentialRampToValueAtTime(900, t + 0.04);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    o.connect(g).connect(this.sfxBus);
+    o.start(t);
+    o.stop(t + 0.08);
+  }
+
+  /** Schedule the next bird call / cricket chirp train (called from update). */
+  private ambienceTick(dt: number) {
+    if (!this.ctx || !this.amb) return;
+    this.ambT -= dt;
+    if (this.ambT > 0) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + 0.02;
+    const chirp = (t: number, f0: number, f1: number, dur: number, level: number, type: OscillatorType = 'sine') => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + dur * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      // birds/crickets come from somewhere off to the side
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = Math.random() * 1.6 - 0.8;
+      o.connect(g).connect(pan).connect(this.amb!.gain);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    };
+    if (this.ambience === 'day') {
+      // a small songbird phrase: 2-5 rising/falling whistles
+      const base = 2200 + Math.random() * 1600;
+      const n = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) {
+        const up = Math.random() < 0.6;
+        chirp(t0 + i * (0.09 + Math.random() * 0.05), base * (up ? 0.8 : 1.25), base * (up ? 1.3 : 0.75), 0.07 + Math.random() * 0.05, 0.012);
+      }
+      this.ambT = 1.8 + Math.random() * 4.5;
+    } else {
+      // cricket: trains of 3-4 very short high pulses
+      const f = 4300 + Math.random() * 700;
+      const trains = 2 + Math.floor(Math.random() * 3);
+      for (let k = 0; k < trains; k++) {
+        for (let i = 0; i < 3 + (k % 2); i++) chirp(t0 + k * 0.32 + i * 0.045, f, f * 1.02, 0.03, 0.006);
+      }
+      this.ambT = 0.6 + Math.random() * 1.2;
+    }
   }
 
   /** Output level 0..1 (RMS of the final mix); used by tests to check the engine is audible. */
@@ -119,6 +235,12 @@ export class CarAudio {
     let sum = 0;
     for (const v of buf) sum += v * v;
     return Math.sqrt(sum / buf.length);
+  }
+
+  /** Pause menu: silence everything without tearing the graph down. */
+  setPaused(p: boolean) {
+    if (!this.ctx) return;
+    void (p ? this.ctx.suspend() : this.ctx.resume());
   }
 
   setMuted(m: boolean) {
@@ -151,7 +273,7 @@ export class CarAudio {
     filter.frequency.value = 900;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    node.connect(shelf).connect(body).connect(filter).connect(gain).connect(this.master);
+    node.connect(shelf).connect(body).connect(filter).connect(gain).connect(this.engineBus);
     this.engine = { node, filter, gain };
   }
 
@@ -202,7 +324,7 @@ export class CarAudio {
     am.start();
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    sum.connect(flutter).connect(gain).connect(this.master);
+    sum.connect(flutter).connect(gain).connect(this.sfxBus);
     return { bands, gain, drift: 0, level: 0 };
   }
 
@@ -218,7 +340,7 @@ export class CarAudio {
     filter.Q.value = q;
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    src.connect(filter).connect(gain).connect(this.master);
+    src.connect(filter).connect(gain).connect(this.sfxBus);
     src.start();
     return { gain, filter };
   }
@@ -237,7 +359,7 @@ export class CarAudio {
     const g = ctx.createGain();
     g.gain.setValueAtTime(opts.level, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + opts.decay);
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g).connect(this.sfxBus);
     src.start(t, Math.random() * 1.5);
     src.stop(t + opts.decay + 0.05);
     if (opts.tone) {
@@ -248,7 +370,7 @@ export class CarAudio {
       const og = ctx.createGain();
       og.gain.setValueAtTime(opts.level * 0.9, t);
       og.gain.exponentialRampToValueAtTime(0.0001, t + opts.decay);
-      o.connect(og).connect(this.master);
+      o.connect(og).connect(this.sfxBus);
       o.start(t);
       o.stop(t + opts.decay + 0.05);
     }
@@ -261,6 +383,7 @@ export class CarAudio {
 
   update(dt: number, f: AudioFrame) {
     if (!this.ctx || !this.engine || !this.loops || this.ctx.state !== 'running') return;
+    this.ambienceTick(dt);
     const t = this.ctx.currentTime;
     const tc = 0.04; // parameter smoothing
     const rpmN = Math.min(1.05, Math.max(0, (f.rpm - f.idleRpm) / (f.redlineRpm - f.idleRpm)));

@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
-import { Keyboard } from '../controls/Keyboard.ts';
-import { CameraRig, CAMERA_LABELS } from '../camera/CameraRig.ts';
+import { DEFAULT_BINDINGS, Keyboard, type Action } from '../controls/Keyboard.ts';
+import { CameraRig, CAMERA_LABELS, type CameraMode } from '../camera/CameraRig.ts';
 import { Car } from '../vehicles/Car.ts';
 import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
 import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
-import { DebugHud } from '../ui/DebugHud.ts';
+import { Hud } from '../ui/Hud.ts';
+import { PauseMenu } from '../ui/PauseMenu.ts';
+import { SHADOW_MAP_SIZE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
@@ -26,7 +28,10 @@ export class Game {
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
-  private hud: DebugHud;
+  private hud: Hud;
+  private menu!: PauseMenu;
+  readonly settings: Settings = loadSettings();
+  private paused = false;
   private crashFlash = document.createElement('div');
   private toast = document.createElement('div');
   private toastTimer = 0;
@@ -56,7 +61,11 @@ export class Game {
     this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
     this.keys = new Keyboard(this.renderer.domElement);
-    this.hud = new DebugHud(container);
+    // saved key bindings override the defaults per action
+    for (const [a, codes] of Object.entries(this.settings.bindings)) {
+      if (a in DEFAULT_BINDINGS && Array.isArray(codes)) this.keys.bindings[a as Action] = [...codes];
+    }
+    this.hud = new Hud(container, () => this.setPaused(!this.paused));
     this.buildOverlays();
     window.addEventListener('resize', this.resize);
     this.resize();
@@ -79,6 +88,41 @@ export class Game {
   setTimeOfDay(t: TimeOfDay) {
     this.lighting.setPreset(t);
     this.track.setNight(t === 'night');
+    this.audio.setAmbience(t);
+  }
+
+  /** Apply (and save) settings: graphics, camera, audio, key bindings. */
+  applySettings(s: Settings) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25) * s.resolutionScale);
+    this.resize();
+    this.lighting.setShadowMapSize(SHADOW_MAP_SIZE[s.shadows]);
+    this.hud.showFps = s.showFps;
+    if (this.rig) this.rig.settings = { distance: s.cameraDistance, height: s.cameraHeight, sensitivity: s.cameraSensitivity, mouseLook: s.mouseSensitivity };
+    this.audio.setVolumes({ master: s.masterVolume, engine: s.engineVolume, sfx: s.sfxVolume, muted: s.muted });
+    saveSettings(s);
+  }
+
+  setPaused(p: boolean) {
+    if (p === this.paused) return;
+    this.paused = p;
+    if (p) this.menu.open();
+    else {
+      this.menu.close();
+      this.renderer.domElement.focus();
+    }
+    this.audio.setPaused(p);
+    this.keys.takePresses(); // drop anything pressed while the menu was open
+  }
+
+  /** Back to the grid, lap timing cleared. */
+  private restart() {
+    this.car.reset(this.track.spawn.pos.clone(), this.track.spawn.yaw);
+    this.rig.snap();
+    this.laps.reset();
+    this.lapPrev.copy(this.track.spawn.pos);
+    this.indicator = 'off';
+    this.setPaused(false);
+    this.showToast('Restarted');
   }
 
   private onLapEvents(events: LapEvent[]) {
@@ -100,7 +144,7 @@ export class Game {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
     this.events = new RAPIER.EventQueue(true);
-    this.lighting = new Lighting(this.scene, { shadowMapSize: 2048 });
+    this.lighting = new Lighting(this.scene, { shadowMapSize: SHADOW_MAP_SIZE[this.settings.shadows] });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.track = new TestTrack(RAPIER, this.world, aniso);
     this.scene.add(this.track.group);
@@ -116,6 +160,10 @@ export class Game {
     this.laps = new LapTracker(circuitGates(layout));
     this.lapPrev.copy(this.track.spawn.pos);
     this.setTimeOfDay(new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day');
+    this.hud.setMap({
+      roads: layout.roads.map((r, i) => ({ pts: r.samples.filter((_, k) => k % 4 === 0), closed: r.closed, main: i === 0 })),
+      start: this.laps.gates[0],
+    });
 
     const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
     this.rig = new CameraRig(this.camera, (o, d, max) => {
@@ -124,6 +172,16 @@ export class Game {
       const hit = this.world.castRay(ray, max, true, undefined, undefined, undefined, this.car.physics.body);
       return hit ? hit.timeOfImpact : null;
     }, this.renderer.domElement);
+    this.menu = new PauseMenu(this.container, this.settings, this.keys.bindings, {
+      resume: () => this.setPaused(false),
+      restart: () => this.restart(),
+      toMenu: () => location.assign(location.pathname), // main menu arrives in M5; for now: fresh start
+      setCamera: (m: CameraMode) => this.rig.setMode(m),
+      cameraMode: () => this.rig.mode,
+      changed: (st) => this.applySettings(st),
+      click: () => this.audio.uiClick(),
+    });
+    this.applySettings(this.settings);
 
     if (import.meta.env.DEV) {
       const { DebugPanel } = await import('../ui/DebugPanel.ts');
@@ -179,7 +237,8 @@ export class Game {
     this.input.handbrake = k.isDown('handbrake');
     this.input.boost = k.isDown('boost');
     for (const { action, shift } of k.takePresses()) {
-      if (action === 'reset') this.resetCar();
+      if (action === 'pause') this.setPaused(true);
+      else if (action === 'reset') this.resetCar();
       else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
       else if (action === 'nextCar') {
         // switch car: reload with the next one (keeps ?time= and other params)
@@ -200,8 +259,9 @@ export class Game {
         const open = this.car.model.toggleRoof();
         this.showToast(open ? 'Roof opening' : 'Roof closing');
       } else if (action === 'mute') {
-        this.audio.setMuted(!this.audio.muted);
-        this.showToast(this.audio.muted ? 'Sound off' : 'Sound on');
+        this.settings.muted = !this.settings.muted;
+        this.applySettings(this.settings);
+        this.showToast(this.settings.muted ? 'Sound off' : 'Sound on');
       }
     }
   }
@@ -226,6 +286,12 @@ export class Game {
   private frame = (now: number) => {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (this.paused) {
+      // frozen world behind the menu (Esc in the menu resumes)
+      for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     this.readInput(dt);
     this.acc += dt;
     const p = this.car.physics;
@@ -276,12 +342,17 @@ export class Game {
     }
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
-    const surface = p.offroadWheels >= 2 ? '<span style="color:#e3b341">OFF-ROAD</span>' : 'road';
     const L = this.laps;
-    const lap = L.started
-      ? `Lap ${L.lap + 1} ${formatLap(L.current(now))}${L.bestLapMs ? ` · best ${formatLap(L.bestLapMs)}` : ''} · CP ${L.next}/${L.gates.length}`
-      : 'cross the line to start the lap timer';
-    this.hud.update(dt, p, `${surface} · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris<br>${lap}`);
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.renderQuat);
+    this.hud.update(dt, {
+      speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, redline: this.carCfg.engine.redlineRpm,
+      boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels >= 2,
+      lights: this.lights, indicator: this.indicator,
+      lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: L.bestLapMs, lastMs: L.lastLapMs },
+      position: null, // single player free drive; races fill this in M7
+      map: { x: cp.x, z: cp.z, heading: Math.atan2(fwd.x, fwd.z) },
+      stats: { calls: info.calls, triangles: info.triangles },
+    });
   };
 
   /** Read-only state for automated tests (Playwright). */
@@ -302,6 +373,7 @@ export class Game {
           brakeFx: this.audio.brakeLevel,
           lap: { done: this.laps.lap, next: this.laps.next, gates: this.laps.gates.length, started: this.laps.started, best: this.laps.bestLapMs },
           time: this.lighting.preset,
+          paused: this.paused,
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),

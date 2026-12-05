@@ -11,6 +11,7 @@ export interface CameraSettings {
   distance: number; // multiplier on chase distance
   height: number; // multiplier on chase height
   sensitivity: number; // orbit drag sensitivity
+  mouseLook?: number; // head-look drag sensitivity in hood / cockpit views
 }
 
 /** Returns distance to the first obstacle along a ray (excluding the player's car), or null. */
@@ -75,7 +76,8 @@ export class CameraRig {
     });
     dom.addEventListener('pointermove', (e) => {
       if (e.pointerId !== pointerId) return;
-      const s = 0.005 * this.settings.sensitivity;
+      const inCar = this.mode === 'hood' || this.mode === 'cockpit';
+      const s = 0.005 * (inCar ? this.settings.mouseLook ?? 1 : this.settings.sensitivity);
       this.orbitYaw -= (e.clientX - lastX) * s;
       this.orbitPitch = THREE.MathUtils.clamp(this.orbitPitch + (e.clientY - lastY) * s, -0.35, 0.9);
       lastX = e.clientX;

@@ -1,0 +1,267 @@
+import type { LightState } from '../vehicles/CarModel.ts';
+
+/** Everything the HUD shows, gathered by Game each frame. */
+export interface HudData {
+  speedKmh: number;
+  gear: number; // <0 reverse, 0 neutral, >0 forward gear
+  rpm: number;
+  redline: number;
+  boost: number; // 0..1
+  boosting: boolean;
+  offroad: boolean;
+  lights: LightState;
+  indicator: 'off' | 'left' | 'right' | 'hazard';
+  lap: { started: boolean; lap: number; total: number | null; currentMs: number; bestMs: number; lastMs: number };
+  position: { pos: number; of: number } | null;
+  map: { x: number; z: number; heading: number };
+  stats: { calls: number; triangles: number };
+}
+
+/** Minimap input: road polylines (x/z) and checkpoint gates. */
+export interface MinimapData {
+  roads: { pts: { x: number; z: number }[]; closed: boolean; main: boolean }[];
+  start: { x: number; z: number; dx: number; dz: number };
+}
+
+const css = `
+.hud{position:fixed;inset:0;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f5;user-select:none}
+.hud .panel{background:rgba(9,11,15,.52);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.07);border-radius:14px}
+.hud .speedo{position:absolute;right:18px;bottom:18px;width:210px;height:210px}
+.hud .speedo svg{position:absolute;inset:0}
+.hud .speed{position:absolute;left:0;right:0;top:66px;text-align:center;font-size:56px;font-weight:650;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
+.hud .unit{position:absolute;left:0;right:0;top:124px;text-align:center;font-size:11px;letter-spacing:.18em;color:#9aa4b1}
+.hud .gear{position:absolute;left:0;right:0;top:146px;text-align:center;font-size:22px;font-weight:700;letter-spacing:.04em}
+.hud .gear small{font-size:13px;color:#9aa4b1;margin-left:2px}
+.hud .nitro{position:absolute;right:30px;bottom:20px;left:30px;height:4px;border-radius:2px;background:rgba(255,255,255,.12)}
+.hud .nitro i{display:block;height:4px;border-radius:2px;background:#3d8fd1;transition:background .2s}
+.hud .lapbox{position:absolute;left:18px;top:18px;padding:10px 14px;min-width:170px}
+.hud .lapbox .row{display:flex;justify-content:space-between;gap:16px;font-size:12px;color:#9aa4b1;letter-spacing:.06em}
+.hud .lapbox .big{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;color:#eef1f5;letter-spacing:-.5px;margin:2px 0 4px}
+.hud .lapbox b{color:#eef1f5;font-weight:600;font-variant-numeric:tabular-nums}
+.hud .map{position:absolute;right:18px;top:18px;width:176px;height:176px;padding:0;overflow:hidden;border-radius:50%}
+.hud .map svg{width:100%;height:100%;display:block}
+.hud .icons{position:absolute;left:18px;bottom:18px;display:flex;gap:6px;padding:8px 10px}
+.hud .icon{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;opacity:.28;transition:opacity .12s}
+.hud .icon.on{opacity:1}
+.hud .icon svg{width:22px;height:22px}
+.hud .pause{position:absolute;left:50%;top:14px;transform:translateX(-50%);width:44px;height:44px;border-radius:50%;pointer-events:auto;cursor:pointer;display:grid;place-items:center;border:1px solid rgba(255,255,255,.12);color:#eef1f5}
+.hud .pause:hover{background:rgba(30,34,42,.7)}
+.hud .fps{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font:12px ui-monospace,Consolas,monospace;color:#9aa4b1;padding:3px 8px;border-radius:6px}
+.hud .offroad{position:absolute;right:240px;bottom:28px;font-size:11px;letter-spacing:.14em;color:#e3b341;font-weight:700;opacity:0;transition:opacity .2s}
+`;
+
+const ICONS = {
+  low: '<svg viewBox="0 0 24 24" fill="none" stroke="#7ee08a" stroke-width="2" stroke-linecap="round"><path d="M11 6c-4 0-6 2.7-6 6s2 6 6 6c1 0 2-2.7 2-6s-1-6-2-6z"/><path d="M16 9l5 1.5M16 12.5l5 1.5M16 16l5 1.5"/></svg>',
+  high: '<svg viewBox="0 0 24 24" fill="none" stroke="#5aa9ff" stroke-width="2" stroke-linecap="round"><path d="M11 6c-4 0-6 2.7-6 6s2 6 6 6c1 0 2-2.7 2-6s-1-6-2-6z"/><path d="M15.5 8h6M15.5 12h6M15.5 16h6"/></svg>',
+  left: '<svg viewBox="0 0 24 24" fill="#7ee08a"><path d="M3 12l8-7v4.5h10v5H11V19z"/></svg>',
+  right: '<svg viewBox="0 0 24 24" fill="#7ee08a"><path d="M21 12l-8-7v4.5H3v5h10V19z"/></svg>',
+  hazard: '<svg viewBox="0 0 24 24" fill="none" stroke="#ff5a4f" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3.5L21.5 20h-19z"/><path d="M12 9.5L16.4 17H7.6z"/></svg>',
+  brake: '<svg viewBox="0 0 24 24" fill="none" stroke="#ff5a4f" stroke-width="2"><circle cx="12" cy="12" r="6"/><path d="M5 6.5a9 9 0 000 11M19 6.5a9 9 0 010 11" stroke-linecap="round"/><path d="M12 9v3.5" stroke-linecap="round"/><circle cx="12" cy="15" r=".6" fill="#ff5a4f"/></svg>',
+};
+
+const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+
+/** m:ss.mmm */
+function fmt(ms: number) {
+  if (!ms) return '–:––.–––';
+  const m = Math.floor(ms / 60000);
+  const s = (ms % 60000) / 1000;
+  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+}
+
+/** Automotive-style HUD: speedometer with rpm arc, gear, nitro, lap timing, minimap, light status, pause. */
+export class Hud {
+  readonly root = document.createElement('div');
+  private speedEl!: HTMLElement;
+  private gearEl!: HTMLElement;
+  private rpmArc!: SVGPathElement;
+  private nitroEl!: HTMLElement;
+  private lapEl!: HTMLElement;
+  private lapTimeEl!: HTMLElement;
+  private bestEl!: HTMLElement;
+  private lastEl!: HTMLElement;
+  private posEl!: HTMLElement;
+  private fpsEl!: HTMLElement;
+  private offroadEl!: HTMLElement;
+  private icons: Record<keyof typeof ICONS, HTMLElement> = {} as never;
+  // minimap is SVG (a second <canvas> on the page would confuse tooling that looks for the game canvas)
+  private mapSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  private mapCar?: SVGPolygonElement;
+  private mapXf = { cx: 0, cz: 0, scale: 1 };
+  private readonly mapSize = 200;
+  private frames = 0;
+  private fpsTime = 0;
+  private fps = 0;
+  private last = { speed: -1, gear: '', rpm: -1 };
+  showFps = false;
+
+  constructor(parent: HTMLElement, onPause: () => void) {
+    if (!document.getElementById('hud-css')) {
+      const st = document.createElement('style');
+      st.id = 'hud-css';
+      st.textContent = css;
+      document.head.appendChild(st);
+    }
+    this.root.className = 'hud';
+    this.root.dataset.testid = 'hud';
+    // speedometer: 270 degree rpm arc around speed + gear
+    const R = 92;
+    const arc = (a0: number, a1: number) => {
+      const p = (a: number) => [105 + R * Math.cos(a), 105 + R * Math.sin(a)];
+      const [x0, y0] = p(a0);
+      const [x1, y1] = p(a1);
+      return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+    };
+    const A0 = Math.PI * 0.75;
+    const A1 = Math.PI * 2.25;
+    const redA = A0 + (A1 - A0) * 0.88;
+    const ticks = Array.from({ length: 9 }, (_, i) => {
+      const a = A0 + ((A1 - A0) * i) / 8;
+      return `<line x1="${105 + 80 * Math.cos(a)}" y1="${105 + 80 * Math.sin(a)}" x2="${105 + 86 * Math.cos(a)}" y2="${105 + 86 * Math.sin(a)}" stroke="rgba(255,255,255,.35)" stroke-width="2"/>`;
+    }).join('');
+    this.root.innerHTML = `
+      <div class="speedo panel" style="border-radius:50%">
+        <svg viewBox="0 0 210 210">
+          <path d="${arc(A0, A1)}" stroke="rgba(255,255,255,.1)" stroke-width="7" fill="none" stroke-linecap="round"/>
+          <path d="${arc(redA, A1)}" stroke="rgba(229,72,77,.55)" stroke-width="7" fill="none" stroke-linecap="round"/>
+          ${ticks}
+          <path class="rpm" d="${arc(A0, A1)}" stroke="#eef1f5" stroke-width="7" fill="none" stroke-linecap="round" pathLength="1000" stroke-dasharray="0 1000"/>
+        </svg>
+        <div class="speed" data-testid="hud-speed">0</div>
+        <div class="unit">KM/H</div>
+        <div class="gear" data-testid="hud-gear">N</div>
+        <div class="nitro"><i></i></div>
+      </div>
+      <div class="lapbox panel" data-testid="hud-lap">
+        <div class="row"><span>LAP <b class="lapn">–</b></span><span>POS <b class="pos">–</b></span></div>
+        <div class="big laptime">0:00.000</div>
+        <div class="row"><span>BEST</span><b class="best">–</b></div>
+        <div class="row"><span>LAST</span><b class="lastlap">–</b></div>
+      </div>
+      <div class="map panel"></div>
+      <div class="icons panel"></div>
+      <button class="pause panel" data-testid="pause-button" aria-label="Pause">${PAUSE_ICON}</button>
+      <div class="offroad">OFF-ROAD</div>
+      <div class="fps panel" data-testid="hud-fps" style="display:none"></div>`;
+    const q = <T extends Element = HTMLElement>(s: string) => this.root.querySelector(s) as unknown as T;
+    this.speedEl = q('.speed');
+    this.gearEl = q('.gear');
+    this.rpmArc = q<SVGPathElement>('.rpm');
+    this.nitroEl = q('.nitro i');
+    this.lapEl = q('.lapn');
+    this.lapTimeEl = q('.laptime');
+    this.bestEl = q('.best');
+    this.lastEl = q('.lastlap');
+    this.posEl = q('.pos');
+    this.fpsEl = q('.fps');
+    this.offroadEl = q('.offroad');
+    const iconBox = q('.icons');
+    for (const k of Object.keys(ICONS) as (keyof typeof ICONS)[]) {
+      const el = document.createElement('div');
+      el.className = 'icon';
+      el.dataset.testid = `icon-${k}`;
+      el.innerHTML = ICONS[k];
+      iconBox.appendChild(el);
+      this.icons[k] = el;
+    }
+    this.mapSvg.setAttribute('viewBox', `0 0 ${this.mapSize} ${this.mapSize}`);
+    this.mapSvg.dataset.testid = 'minimap';
+    q('.map').appendChild(this.mapSvg);
+    q('.pause').addEventListener('click', (e) => {
+      e.stopPropagation();
+      onPause();
+    });
+    parent.appendChild(this.root);
+  }
+
+  /** Draw the road network once; the car marker moves each frame. */
+  setMap(m: MinimapData) {
+    const size = this.mapSize;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const r of m.roads) for (const p of r.pts) {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+      minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+    }
+    const span = Math.max(maxX - minX, maxZ - minZ) || 1;
+    this.mapXf = { cx: (minX + maxX) / 2, cz: (minZ + maxZ) / 2, scale: (size * 0.78) / span };
+    const path = (r: MinimapData['roads'][number]) =>
+      r.pts.map((p, i) => {
+        const [u, v] = this.toMap(p.x, p.z);
+        return `${i ? 'L' : 'M'}${u.toFixed(1)} ${v.toFixed(1)}`;
+      }).join('') + (r.closed ? 'Z' : '');
+    const casing = m.roads.map((r) => `<path d="${path(r)}" stroke="rgba(0,0,0,.55)" stroke-width="6.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+    const roads = m.roads.map((r) => `<path d="${path(r)}" stroke="${r.main ? 'rgba(238,241,245,.85)' : 'rgba(238,241,245,.45)'}" stroke-width="${r.main ? 3.4 : 2.3}" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+    const [su, sv] = this.toMap(m.start.x, m.start.z);
+    // across the road on screen: world (dz, -dx) mapped with x mirrored
+    const nx = m.start.dz, ny = m.start.dx;
+    const start = `<line x1="${su - nx * 7}" y1="${sv - ny * 7}" x2="${su + nx * 7}" y2="${sv + ny * 7}" stroke="#e5484d" stroke-width="2.4"/>`;
+    this.mapSvg.innerHTML = casing + roads + start +
+      '<polygon points="0,7.5 5,-5 0,-2.2 -5,-5" fill="#ffcf3f" stroke="rgba(0,0,0,.7)" stroke-width="1.5" stroke-linejoin="round"/>';
+    this.mapCar = this.mapSvg.querySelector('polygon')!;
+  }
+
+  private toMap(x: number, z: number): [number, number] {
+    const s = this.mapXf.scale;
+    const size = this.mapSize;
+    // world +Z (forward on the main straight) points up on the map, world +X to the left (seen from above)
+    return [size / 2 - (x - this.mapXf.cx) * s, size / 2 - (z - this.mapXf.cz) * s];
+  }
+
+  update(dt: number, d: HudData) {
+    // fps (smoothed over half a second)
+    this.frames++;
+    this.fpsTime += dt;
+    if (this.fpsTime >= 0.5) {
+      this.fps = Math.round(this.frames / this.fpsTime);
+      this.frames = 0;
+      this.fpsTime = 0;
+      if (this.showFps) this.fpsEl.textContent = `${this.fps} fps · ${d.stats.calls} draws · ${(d.stats.triangles / 1000).toFixed(0)}k tris`;
+    }
+    this.fpsEl.style.display = this.showFps ? '' : 'none';
+
+    const speed = Math.round(d.speedKmh);
+    if (speed !== this.last.speed) {
+      this.speedEl.textContent = String(speed);
+      this.last.speed = speed;
+    }
+    const gear = d.gear < 0 ? 'R' : d.gear === 0 ? 'N' : `D<small>${d.gear}</small>`;
+    if (gear !== this.last.gear) {
+      this.gearEl.innerHTML = gear;
+      this.gearEl.style.color = d.gear < 0 ? '#ffb347' : '#eef1f5';
+      this.last.gear = gear;
+    }
+    const rpm = Math.min(1, d.rpm / d.redline);
+    if (Math.abs(rpm - this.last.rpm) > 0.004) {
+      this.rpmArc.setAttribute('stroke-dasharray', `${(rpm * 1000).toFixed(0)} 1000`);
+      this.rpmArc.setAttribute('stroke', rpm > 0.9 ? '#e5484d' : '#eef1f5');
+      this.last.rpm = rpm;
+    }
+    this.nitroEl.style.width = `${(d.boost * 100).toFixed(0)}%`;
+    this.nitroEl.style.background = d.boosting ? '#7fd3ff' : '#3d8fd1';
+    this.offroadEl.style.opacity = d.offroad ? '1' : '0';
+
+    // lap / timing
+    const L = d.lap;
+    this.lapEl.textContent = L.started ? `${L.lap + 1}${L.total ? `/${L.total}` : ''}` : '–';
+    this.lapTimeEl.textContent = L.started ? fmt(L.currentMs) : '0:00.000';
+    this.bestEl.textContent = fmt(L.bestMs);
+    this.lastEl.textContent = fmt(L.lastMs);
+    this.posEl.textContent = d.position ? `${d.position.pos}/${d.position.of}` : '–';
+
+    // light icons
+    const ind = d.lights;
+    this.icons.low.classList.toggle('on', d.lights.head === 1);
+    this.icons.high.classList.toggle('on', d.lights.head === 2);
+    this.icons.left.classList.toggle('on', ind.indL && d.indicator !== 'hazard');
+    this.icons.right.classList.toggle('on', ind.indR && d.indicator !== 'hazard');
+    this.icons.hazard.classList.toggle('on', d.indicator === 'hazard' && ind.indL);
+    this.icons.brake.classList.toggle('on', d.lights.brake);
+
+    // minimap car marker (world yaw 0 = +Z = up; +X is drawn to the left)
+    if (this.mapCar) {
+      const [u, v] = this.toMap(d.map.x, d.map.z);
+      const deg = ((-d.map.heading + Math.PI) * 180) / Math.PI;
+      this.mapCar.setAttribute('transform', `translate(${u.toFixed(1)} ${v.toFixed(1)}) rotate(${deg.toFixed(1)})`);
+    }
+  }
+}

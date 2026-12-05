@@ -40,6 +40,9 @@ export class Lighting {
   readonly hemi = new THREE.HemisphereLight(0xbfd6ff, 0x4a5236, 0.35);
   /** car headlight beams (intensity 0 when off, so toggling never recompiles shaders) */
   readonly headlights: THREE.SpotLight[] = [];
+  /** soft additive beam cones in front of the lenses (cheap "volumetric" look; the brief's fake for all cars) */
+  private coneMat?: THREE.ShaderMaterial;
+  private headLevel = 0;
   preset: TimeOfDay = 'day';
   private readonly sunDir = PRESETS.day.dir.clone();
   private readonly shadowExtent = 38;
@@ -63,6 +66,29 @@ export class Lighting {
     }
     scene.add(this.sun, this.sun.target, this.hemi);
     scene.fog = new THREE.Fog(0xb9c7d6, 220, 1400);
+  }
+
+  /** Shadow quality at runtime: map size in texels, 0 = no shadows. */
+  setShadowMapSize(size: number) {
+    const on = size > 0;
+    if (on && this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    if (on && !this.sun.castShadow) {
+      const s = this.sun.shadow;
+      const c = s.camera;
+      c.left = c.bottom = -this.shadowExtent;
+      c.right = c.top = this.shadowExtent;
+      c.near = 1;
+      c.far = 220;
+      c.updateProjectionMatrix();
+      s.bias = -0.0004;
+      s.normalBias = 0.03;
+      s.radius = 3;
+    }
+    this.sun.castShadow = on;
   }
 
   async loadSky(renderer: THREE.WebGLRenderer, url: string) {
@@ -102,6 +128,7 @@ export class Lighting {
     }
     this.scene.environmentIntensity = v.envIntensity;
     this.scene.backgroundIntensity = v.bgIntensity;
+    this.setHeadlights(this.headLevel);
   }
 
   /**
@@ -134,10 +161,53 @@ export class Lighting {
       spot.name = 'HeadlightBeam';
       root.add(spot, spot.target);
       this.headlights.push(spot);
+      const cone = new THREE.Mesh(beamGeometry(), this.beamMaterial());
+      cone.name = 'HeadlightCone';
+      cone.position.copy(pos);
+      cone.rotation.x = 0.06; // aimed slightly down, like the beam
+      cone.renderOrder = 3;
+      cone.frustumCulled = false;
+      root.add(cone);
     }
   }
 
+  private beamMaterial() {
+    if (this.coneMat) return this.coneMat;
+    this.coneMat = new THREE.ShaderMaterial({
+      uniforms: { uIntensity: { value: 0 }, uColor: { value: new THREE.Color(1.0, 0.93, 0.8) } },
+      vertexShader: `
+        varying float vAlong; varying vec3 vN; varying vec3 vView;
+        void main() {
+          vAlong = uv.y;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vN = normalize(normalMatrix * normal);
+          vView = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform float uIntensity; uniform vec3 uColor;
+        varying float vAlong; varying vec3 vN; varying vec3 vView;
+        void main() {
+          // fade out along the beam and towards the silhouette edges (soft, no hard cone outline)
+          float along = pow(1.0 - vAlong, 1.6) * smoothstep(0.0, 0.06, vAlong);
+          float edge = pow(abs(dot(normalize(vN), normalize(vView))), 1.4);
+          gl_FragColor = vec4(uColor * uIntensity * along * edge, 1.0);
+        }`,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    return this.coneMat;
+  }
+
   setHeadlights(level: number) {
+    this.headLevel = level;
+    if (this.coneMat) {
+      // beams read at night; in daylight they would only wash the view out
+      const night = this.preset === 'night' ? 1 : 0;
+      this.coneMat.uniforms.uIntensity.value = (level === 0 ? 0 : level === 1 ? 0.09 : 0.13) * night;
+    }
     for (const s of this.headlights) {
       s.intensity = level === 0 ? 0 : level === 1 ? 260 : 520;
       s.angle = level === 2 ? 0.38 : 0.5;
@@ -159,6 +229,15 @@ export class Lighting {
     this.sun.position.copy(snapped).addScaledVector(this.sunDir, 120);
     this.sun.target.updateMatrixWorld();
   }
+}
+
+/** Open cone along +Z (lens at the origin), 14 m long, uv.y = 0 at the lens .. 1 at the far end. */
+function beamGeometry() {
+  const len = 14;
+  const g = new THREE.CylinderGeometry(2.6, 0.12, len, 20, 6, true); // radiusTop (far end), radiusBottom (lens)
+  g.translate(0, len / 2, 0);
+  g.rotateX(Math.PI / 2); // +Y -> +Z
+  return g;
 }
 
 /** Night sky: deep blue gradient, horizon glow, a few thousand stars and a moon (equirectangular canvas). */
