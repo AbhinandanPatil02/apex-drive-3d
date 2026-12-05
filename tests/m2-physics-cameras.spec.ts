@@ -70,7 +70,7 @@ test('M2: four camera modes + orbit spring-back', async ({ page }) => {
 test('M2: off-road is detected and slows the car', async ({ page }) => {
   const problems: string[] = [];
   await boot(page, problems);
-  await teleport(page, -100, -150, 0);
+  await teleport(page, 80, 60, 0); // infield grass
   await page.waitForTimeout(800);
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(5000);

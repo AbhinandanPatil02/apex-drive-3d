@@ -30,7 +30,7 @@ function trackWorld(x: number, z: number, yaw = 0): W {
   world.timestep = DT;
   buildTrackPhysics(RAPIER, world, layout);
   const surface: SurfaceFn = (px, pz) => layout.surfaceAt(px, pz);
-  const car = new VehiclePhysics(RAPIER, world, SPORTS, { x, y: 0.5, z }, yaw, surface);
+  const car = new VehiclePhysics(RAPIER, world, SPORTS, { x, y: layout.heightAt(x, z) + 0.5, z }, yaw, surface);
   return { world, car, eq: new RAPIER.EventQueue(true) };
 }
 
@@ -169,12 +169,17 @@ check('turning keeps speed', cornerLoss > straightLoss && cornerLoss < straightL
 
 // ---------------- off-road: heightfield orientation, bumpiness, drag
 {
-  const tw = trackWorld(-100, -50);
+  const tw = trackWorld(80, 80);
   tw.world.step(); // scene queries need one step
   let maxErr = 0;
-  for (const [x, zz] of [[-120, -40], [-90, 33], [-140.5, 77.3], [300, -300], [-60, 200]]) {
-    const hit = tw.world.castRay(new RAPIER.Ray({ x, y: 5, z: zz }, { x: 0, y: -1, z: 0 }), 10, true);
-    const hy = hit ? 5 - hit.timeOfImpact : NaN;
+  const hill = layout.roads[1];
+  // (avoid exact whole-number grid lines: a perfectly vertical ray along one can slip between cells)
+  const pts: number[][] = [[95.37, 80.21], [-40.5, 33.3], [300.43, -300.17], [-60.29, 200.33], [120.41, -120.23]];
+  for (const i of [150, 300, 420, 600]) pts.push([hill.samples[i].x, hill.samples[i].z]); // on the hill road
+  pts.push([-250.31, 60.27], [-200.37, 120.43]); // hillside
+  for (const [x, zz] of pts) {
+    const hit = tw.world.castRay(new RAPIER.Ray({ x, y: 60, z: zz }, { x: 0, y: -1, z: 0 }), 80, true);
+    const hy = hit ? 60 - hit.timeOfImpact : NaN;
     maxErr = Math.max(maxErr, Math.abs(hy - layout.heightAt(x, zz)));
   }
   check('heightfield matches height function', maxErr < 0.02, `max error ${(maxErr * 100).toFixed(1)} cm`);
@@ -185,7 +190,7 @@ const bumpiness = (tw: W) => {
   const mean = ys.reduce((s, y) => s + y, 0) / ys.length; // Rapier reports a constant vy offset at rest
   return Math.sqrt(ys.reduce((s, y) => s + (y - mean) ** 2, 0) / ys.length);
 };
-const gw = trackWorld(-100, -150);
+const gw = trackWorld(80, 60);
 run(gw, idle, 1);
 speedUp(gw, 80);
 const grassSpeed0 = gw.car.speedKmh;
@@ -202,6 +207,28 @@ check('grass is bumpy', grassBump > asphaltBump * 4 && grassBump > 0.05,
 check('grass slows the car', grassLoss > asphaltLoss * 1.8,
   `coast 4 s from 80: grass -${grassLoss.toFixed(1)} km/h, asphalt -${asphaltLoss.toFixed(1)} km/h`);
 check('grass detected', gw.car.offroadWheels === 4, `${gw.car.offroadWheels} wheels off-road`);
+
+// ---------------- world layout
+{
+  const c = layout.circuit;
+  check('circuit length 1.5-2.5 km', c.length > 1500 && c.length < 2500, `${c.length.toFixed(0)} m`);
+  let top = 0;
+  for (const p of layout.roads[1].samples) top = Math.max(top, p.y);
+  check('hill road climbs', top > 15, `summit ${top.toFixed(1)} m`);
+  const slots = layout.gridSlots();
+  const onRoad = slots.every((s) => layout.surfaceAt(s.pos.x, s.pos.z).id === 'asphalt');
+  let minGap = Infinity;
+  for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) minGap = Math.min(minGap, slots[i].pos.distanceTo(slots[j].pos));
+  check('grid: 6 slots on asphalt, spaced', slots.length === 6 && onRoad && minGap > 6, `min gap ${minGap.toFixed(1)} m`);
+  // a car dropped on every grid slot settles without overlapping
+  const ww = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  ww.timestep = DT;
+  buildTrackPhysics(RAPIER, ww, layout);
+  const cars = slots.map((s) => new VehiclePhysics(RAPIER, ww, SPORTS, s.pos, s.yaw));
+  for (let i = 0; i < 120; i++) { cars.forEach((cc) => cc.step(DT, idle)); ww.step(); }
+  const moved = Math.max(...cars.map((cc, i) => Math.hypot(cc.body.translation().x - slots[i].pos.x, cc.body.translation().z - slots[i].pos.z)));
+  check('grid: cars settle in place', moved < 0.3, `max drift ${moved.toFixed(2)} m`);
+}
 
 // ---------------- crashes
 w = flatWorld([{ pos: [0, 0.4, 80], half: [10, 0.4, 0.15], yaw: 0 }]);

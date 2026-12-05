@@ -266,7 +266,7 @@ export class VehiclePhysics {
 
     let driveForce = 0;
     // ---- nitro: meter drains while held, recharges after a short pause; lifts the speed cap
-    this.boosting = !!input.boost && this.boost > 0.01 && this.gear > 0 && throttle > 0.2 && this.shiftTimer === 0;
+    this.boosting = !!input.boost && this.boost > 0.01 && this.gear > 0 && throttle > 0.2; // keeps pushing through gear changes
     if (this.boosting) {
       this.boost = Math.max(0, this.boost - dt / cfg.nitro.duration);
       this.boostCooldown = 1.2;

@@ -1,7 +1,9 @@
-// Track geometry + ground/surface model shared by rendering, physics and Node tests (no DOM use here).
+// World layout (roads, terrain, surfaces, grid) shared by rendering, physics and Node tests. No DOM use here.
+// Data comes from src/config/world.json; everything else is derived deterministically from it.
 import * as THREE from 'three';
+import WORLD from '../config/world.json' with { type: 'json' };
 
-export type SurfaceId = 'asphalt' | 'grass';
+export type SurfaceId = 'asphalt' | 'kerb' | 'grass';
 
 export interface Surface {
   id: SurfaceId;
@@ -15,10 +17,12 @@ export interface Surface {
 
 export const SURFACES: Record<SurfaceId, Surface> = {
   asphalt: { id: 'asphalt', grip: 1.0, rolling: 0.013, rough: 0 },
+  kerb: { id: 'kerb', grip: 0.95, rolling: 0.016, rough: 0.35 },
   grass: { id: 'grass', grip: 0.62, rolling: 0.12, rough: 1 },
 };
 
 export interface RailSection {
+  road: number;
   from: number; // curve parameter 0..1
   to: number;
   side: 1 | -1; // +1 = left of travel direction, -1 = right
@@ -32,13 +36,108 @@ export interface HeightfieldSpec {
   cell: number;
 }
 
+export interface WorldData {
+  name: string;
+  terrain: { margin: number; cell: number; hills: { x: number; z: number; h: number; sigma: number }[]; outerSize: number };
+  roads: {
+    id: string; closed: boolean; width: number; points: number[][];
+    rails: { from: number; to: number; side: number }[]; kerbs: boolean; centreLine: boolean;
+  }[];
+  grid: { road: string; slots: number; firstGap: number; spacing: number; lateral: number };
+}
+
+/** One road: centreline spline in XZ plus 1 m samples carrying the (smoothed) road height. */
+export class Road {
+  readonly id: string;
+  readonly closed: boolean;
+  readonly width: number;
+  readonly half: number;
+  readonly curve: THREE.CatmullRomCurve3;
+  readonly length: number;
+  /** centreline samples every ~1 m; y = road surface height */
+  readonly samples: THREE.Vector3[] = [];
+  /** horizontal unit tangents */
+  readonly tangents: THREE.Vector3[] = [];
+  /** per sample: +1 kerb on the left edge, -1 on the right, 0 none */
+  kerb: Int8Array;
+  readonly centreLine: boolean;
+
+  constructor(d: WorldData['roads'][number], height: (x: number, z: number) => number) {
+    this.id = d.id;
+    this.closed = d.closed;
+    this.width = d.width;
+    this.half = d.width / 2;
+    this.centreLine = d.centreLine;
+    const pts = d.points.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    this.curve = new THREE.CatmullRomCurve3(pts, d.closed, 'centripetal');
+    this.length = this.curve.getLength();
+    const n = Math.ceil(this.length);
+    const count = d.closed ? n : n + 1;
+    for (let i = 0; i < count; i++) {
+      const t = i / n;
+      const p = this.curve.getPointAt(Math.min(1, t));
+      const tan = this.curve.getTangentAt(Math.min(1, t));
+      tan.y = 0;
+      tan.normalize();
+      p.y = height(p.x, p.z);
+      this.samples.push(p);
+      this.tangents.push(tan);
+    }
+    this.smoothHeights(22, 3);
+    this.kerb = new Int8Array(this.samples.length);
+  }
+
+  /** t (0..1) of sample i */
+  tOf(i: number) {
+    return this.closed ? i / this.samples.length : i / (this.samples.length - 1);
+  }
+
+  sampleAtT(t: number) {
+    const n = this.samples.length;
+    return this.closed ? ((Math.round(t * n) % n) + n) % n : Math.max(0, Math.min(n - 1, Math.round(t * (n - 1))));
+  }
+
+  private smoothHeights(radius: number, passes: number) {
+    const n = this.samples.length;
+    let h = this.samples.map((p) => p.y);
+    for (let pass = 0; pass < passes; pass++) {
+      const out = new Array<number>(n);
+      for (let i = 0; i < n; i++) {
+        let s = 0;
+        let c = 0;
+        for (let k = -radius; k <= radius; k++) {
+          let j = i + k;
+          if (this.closed) j = ((j % n) + n) % n;
+          else if (j < 0 || j >= n) continue;
+          s += h[j];
+          c++;
+        }
+        out[i] = s / c;
+      }
+      h = out;
+    }
+    h.forEach((y, i) => (this.samples[i].y = y));
+  }
+
+  heading(i: number) {
+    const t = this.tangents[i];
+    return Math.atan2(t.x, t.z);
+  }
+
+  /** left-of-travel unit vector at sample i */
+  left(i: number) {
+    const t = this.tangents[i];
+    return new THREE.Vector3(t.z, 0, -t.x);
+  }
+}
+
 /** Cheap deterministic value noise. */
 function hash(ix: number, iz: number) {
   let h = (ix * 374761393 + iz * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
-function noise(x: number, z: number) {
+export function noise(x: number, z: number) {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
   const fx = x - ix;
@@ -52,90 +151,284 @@ function noise(x: number, z: number) {
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
 
+const CELL = 12; // spatial hash cell (m)
+const REACH = 3; // cells searched around a point → ≥36 m
+const SHOULDER = 1.0; // flat strip beyond the road edge
+const MAX_EMBANK = 26;
+const smoothstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const cellKey = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
+
 export class TrackLayout {
-  readonly curve: THREE.CatmullRomCurve3;
-  readonly roadWidth = 13;
-  readonly length: number;
-  readonly samples: THREE.Vector3[] = [];
-  readonly tangents: THREE.Vector3[] = [];
-  readonly rails: RailSection[];
-  readonly heightfield: HeightfieldSpec = { minX: -160, minZ: -360, sizeX: 600, sizeZ: 800, cell: 1 };
-  private grid = new Map<string, number[]>();
-  private readonly cellSize = 12;
-  private readonly sampleStep = 1.0;
+  readonly data: WorldData;
+  readonly roads: Road[];
+  readonly rails: RailSection[] = [];
+  readonly heightfield: HeightfieldSpec;
+  /** packed (road << 20 | sample) per spatial cell */
+  private grid = new Map<number, number[]>();
 
-  constructor() {
-    const pts = [
-      [0, 0], [0, 180], [40, 260], [140, 300], [240, 260], [260, 170], [200, 110], [190, 40],
-      [250, -30], [240, -140], [150, -200], [40, -180], [0, -100],
-    ].map(([x, z]) => new THREE.Vector3(x, 0, z));
-    this.curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-    this.length = this.curve.getLength();
-    const n = Math.ceil(this.length / this.sampleStep);
-    for (let i = 0; i < n; i++) {
-      const t = i / n;
-      const p = this.curve.getPointAt(t);
-      this.samples.push(p);
-      this.tangents.push(this.curve.getTangentAt(t));
-      const key = this.key(p.x, p.z);
-      const list = this.grid.get(key);
-      if (list) list.push(i);
-      else this.grid.set(key, [i]);
+  constructor(data: WorldData = WORLD as WorldData) {
+    this.data = data;
+    this.roads = data.roads.map((r) => new Road(r, (x, z) => this.macro(x, z)));
+    this.roads.forEach((road, ri) => {
+      road.samples.forEach((p, i) => {
+        const k = cellKey(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+        const list = this.grid.get(k);
+        const packed = (ri << 20) | i;
+        if (list) list.push(packed);
+        else this.grid.set(k, [packed]);
+      });
+      for (const r of data.roads[ri].rails) this.rails.push({ road: ri, from: r.from, to: r.to, side: r.side > 0 ? 1 : -1 });
+    });
+    this.joinOpenEnds();
+    this.roads.forEach((r, ri) => {
+      if (data.roads[ri].kerbs) this.detectKerbs(r, ri);
+    });
+
+    // physics heightfield = bounding box of all roads + margin
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (const r of this.roads) {
+      for (const p of r.samples) {
+        minX = Math.min(minX, p.x);
+        maxX = Math.max(maxX, p.x);
+        minZ = Math.min(minZ, p.z);
+        maxZ = Math.max(maxZ, p.z);
+      }
     }
-    // steel guardrails on the outside of the faster corners (left side = +1 relative to travel)
-    this.rails = [
-      { from: 0.085, to: 0.2, side: -1 },
-      { from: 0.24, to: 0.36, side: -1 },
-      { from: 0.43, to: 0.5, side: 1 },
-      { from: 0.56, to: 0.7, side: -1 },
-      { from: 0.74, to: 0.86, side: -1 },
-    ];
+    const m = data.terrain.margin;
+    const cell = data.terrain.cell;
+    const x0 = Math.floor((minX - m) / 10) * 10;
+    const z0 = Math.floor((minZ - m) / 10) * 10;
+    this.heightfield = {
+      minX: x0, minZ: z0, cell,
+      sizeX: Math.ceil((maxX + m - x0) / 10) * 10,
+      sizeZ: Math.ceil((maxZ + m - z0) / 10) * 10,
+    };
   }
 
-  private key(x: number, z: number) {
-    return `${Math.floor(x / this.cellSize)},${Math.floor(z / this.cellSize)}`;
+  /** The race circuit (first road). */
+  get circuit() {
+    return this.roads[0];
+  }
+  /** Back-compat: circuit centreline spline (XZ plane). */
+  get curve() {
+    return this.roads[0].curve;
+  }
+  get roadWidth() {
+    return this.roads[0].width;
   }
 
-  /** Nearest centreline sample within ~36 m (null if further away). */
-  nearest(x: number, z: number): { index: number; dist: number; t: number } | null {
-    const cx = Math.floor(x / this.cellSize);
-    const cz = Math.floor(z / this.cellSize);
+  /** Large-scale terrain: gaussian hills. */
+  macro(x: number, z: number) {
+    let h = 0;
+    for (const hl of this.data.terrain.hills) {
+      const d2 = (x - hl.x) ** 2 + (z - hl.z) ** 2;
+      if (d2 < 16 * hl.sigma * hl.sigma) h += hl.h * Math.exp(-d2 / (2 * hl.sigma * hl.sigma));
+    }
+    return h;
+  }
+
+  /** Small grass bumps (up to ~13 cm). */
+  bumps(x: number, z: number) {
+    return 0.075 * noise(x / 5.5, z / 5.5) + 0.04 * noise(x / 2.3 + 17, z / 2.3 - 9) + 0.015 * noise(x / 1.1, z / 1.1);
+  }
+
+  /** Open roads (the hill road) meet another road at their ends: match heights there, blended over 40 m. */
+  private joinOpenEnds() {
+    this.roads.forEach((road, ri) => {
+      if (road.closed) return;
+      const n = road.samples.length;
+      for (const end of [0, n - 1]) {
+        const p = road.samples[end];
+        const near = this.nearestExcluding(p.x, p.z, ri);
+        if (!near || near.dist > 4) continue;
+        const target = this.roads[near.road].samples[near.index].y;
+        const delta = target - p.y;
+        for (let k = 0; k < 40 && k < n; k++) {
+          const i = end === 0 ? k : n - 1 - k;
+          road.samples[i].y += delta * (1 - smoothstep(k / 40));
+        }
+      }
+    });
+  }
+
+  /** Kerbs on the inside of corners tighter than ~85 m radius (not near junctions or the grid). */
+  private detectKerbs(road: Road, ri: number) {
+    const n = road.samples.length;
+    const w = 8;
+    const raw = new Int8Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = road.heading((i - w + n) % n);
+      const b = road.heading((i + w) % n);
+      let d = b - a;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      const k = d / (2 * w);
+      if (Math.abs(k) > 1 / 85) raw[i] = k > 0 ? 1 : -1;
+    }
+    // dilate, then drop short runs and anything near other roads / the start line
+    const out = new Int8Array(n);
+    for (let i = 0; i < n; i++) {
+      for (let k = -6; k <= 6; k++) {
+        const v = raw[(i + k + n) % n];
+        if (v) out[i] = v;
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const p = road.samples[i];
+      const other = this.nearestExcluding(p.x, p.z, ri);
+      if ((other && other.dist < road.half + 14) || i < 30 || i > n - 70) out[i] = 0;
+    }
+    let i = 0;
+    while (i < n) {
+      if (!out[i]) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j < n && out[j] === out[i]) j++;
+      if (j - i < 12) for (let k = i; k < j; k++) out[k] = 0;
+      i = j;
+    }
+    road.kerb = out;
+  }
+
+  /** Packed sample ids around (x, z) within ≥36 m. */
+  private candidates(x: number, z: number, out: number[] = []) {
+    out.length = 0;
+    const cx = Math.floor(x / CELL);
+    const cz = Math.floor(z / CELL);
+    for (let dx = -REACH; dx <= REACH; dx++) {
+      for (let dz = -REACH; dz <= REACH; dz++) {
+        const list = this.grid.get(cellKey(cx + dx, cz + dz));
+        if (list) for (const v of list) out.push(v);
+      }
+    }
+    return out;
+  }
+
+  private nearestExcluding(x: number, z: number, skipRoad: number) {
     let best = -1;
     let bestD = Infinity;
-    for (let dx = -3; dx <= 3; dx++) {
-      for (let dz = -3; dz <= 3; dz++) {
-        const list = this.grid.get(`${cx + dx},${cz + dz}`);
-        if (!list) continue;
-        for (const i of list) {
-          const p = this.samples[i];
-          const d = (p.x - x) ** 2 + (p.z - z) ** 2;
-          if (d < bestD) {
-            bestD = d;
-            best = i;
-          }
-        }
+    for (const v of this.candidates(x, z)) {
+      if (v >>> 20 === skipRoad) continue;
+      const p = this.roads[v >>> 20].samples[v & 0xfffff];
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best < 0 ? null : { road: best >>> 20, index: best & 0xfffff, dist: Math.sqrt(bestD) };
+  }
+
+  /** Nearest road centreline sample within ~36 m (null if further away). */
+  nearest(x: number, z: number): { road: number; index: number; dist: number; t: number } | null {
+    let best = -1;
+    let bestD = Infinity;
+    for (const v of this.candidates(x, z)) {
+      const p = this.roads[v >>> 20].samples[v & 0xfffff];
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = v;
       }
     }
     if (best < 0) return null;
-    return { index: best, dist: Math.sqrt(bestD), t: best / this.samples.length };
+    const road = best >>> 20;
+    const index = best & 0xfffff;
+    return { road, index, dist: Math.sqrt(bestD), t: this.roads[road].tOf(index) };
   }
 
-  /** Distance from the road centreline (large if far away). */
+  /** Distance from the nearest road centreline (large if far away). */
   roadDistance(x: number, z: number) {
     return this.nearest(x, z)?.dist ?? 1e3;
   }
 
   surfaceAt(x: number, z: number): Surface {
-    return this.roadDistance(x, z) <= this.roadWidth / 2 + 0.6 ? SURFACES.asphalt : SURFACES.grass;
+    const n = this.nearest(x, z);
+    if (!n) return SURFACES.grass;
+    const road = this.roads[n.road];
+    if (n.dist > road.half + 0.6) return SURFACES.grass;
+    const kerbSide = road.kerb[n.index];
+    if (kerbSide && n.dist > road.half - 1.0) {
+      const p = road.samples[n.index];
+      const l = road.left(n.index);
+      const side = (x - p.x) * l.x + (z - p.z) * l.z > 0 ? 1 : -1;
+      if (side === kerbSide) return SURFACES.kerb;
+    }
+    return SURFACES.asphalt;
   }
 
-  /** Ground height: flat road + shoulder, uneven grass (bumps up to ~9 cm, 2-6 m wavelengths). */
+  /** Ground height using a precomputed candidate list (see sampleGrid). */
+  private heightWith(x: number, z: number, cands: number[], bestPerRoad: Float64Array, idxPerRoad: Int32Array) {
+    const T = this.macro(x, z) + this.bumps(x, z);
+    if (cands.length === 0) return T;
+    bestPerRoad.fill(Infinity);
+    for (const v of cands) {
+      const r = v >>> 20;
+      const p = this.roads[r].samples[v & 0xfffff];
+      const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d < bestPerRoad[r]) {
+        bestPerRoad[r] = d;
+        idxPerRoad[r] = v & 0xfffff;
+      }
+    }
+    // each nearby road pulls the ground towards its surface height; weights blend junctions smoothly
+    let sumW = 0;
+    let acc = 0;
+    let onRoad = -1;
+    let onRoadH = 0;
+    for (let r = 0; r < this.roads.length; r++) {
+      if (bestPerRoad[r] === Infinity) continue;
+      const road = this.roads[r];
+      const d = Math.sqrt(bestPerRoad[r]);
+      const hr = road.samples[idxPerRoad[r]].y;
+      if (d <= road.half + SHOULDER) {
+        if (onRoad < 0 || bestPerRoad[r] < bestPerRoad[onRoad]) {
+          onRoad = r;
+          onRoadH = hr;
+        }
+        continue;
+      }
+      const embank = Math.min(MAX_EMBANK, 4 + 1.6 * Math.abs(T - hr));
+      const w = 1 - smoothstep((d - road.half - SHOULDER) / embank);
+      if (w <= 0) continue;
+      sumW += w;
+      acc += w * (hr - T);
+    }
+    if (onRoad >= 0) return onRoadH;
+    return T + acc / Math.max(1, sumW);
+  }
+
+  private scratch = { cands: [] as number[], best: new Float64Array(8), idx: new Int32Array(8) };
+
+  /** Ground height: flat road + shoulder, embankments into the terrain, uneven grass. */
   heightAt(x: number, z: number) {
-    const d = this.roadDistance(x, z);
-    const blend = Math.min(1, Math.max(0, (d - (this.roadWidth / 2 + 1.0)) / 2.5));
-    if (blend === 0) return 0;
-    const bumps = 0.075 * noise(x / 5.5, z / 5.5) + 0.04 * noise(x / 2.3 + 17, z / 2.3 - 9) + 0.015 * noise(x / 1.1, z / 1.1);
-    return bumps * blend;
+    const s = this.scratch;
+    return this.heightWith(x, z, this.candidates(x, z, s.cands), s.best, s.idx);
+  }
+
+  /** Heights on a regular grid (row-major: z outer, x inner). Fast: candidates are gathered per 12 m block. */
+  sampleGrid(minX: number, minZ: number, nx: number, nz: number, step: number) {
+    const out = new Float32Array(nx * nz);
+    const best = new Float64Array(8);
+    const idx = new Int32Array(8);
+    const blockCands = new Map<number, number[]>();
+    for (let j = 0; j < nz; j++) {
+      const z = minZ + j * step;
+      const bz = Math.floor(z / CELL);
+      for (let i = 0; i < nx; i++) {
+        const x = minX + i * step;
+        const key = cellKey(Math.floor(x / CELL), bz);
+        let c = blockCands.get(key);
+        if (!c) {
+          c = this.candidates(x, z, []);
+          blockCands.set(key, c);
+        }
+        out[j * nx + i] = this.heightWith(x, z, c, best, idx);
+      }
+      if (blockCands.size > 4000) blockCands.clear();
+    }
+    return out;
   }
 
   /** Heights for Rapier (column-major: rows along Z, columns along X). */
@@ -143,37 +436,60 @@ export class TrackLayout {
     const hf = this.heightfield;
     const nrows = Math.round(hf.sizeZ / hf.cell);
     const ncols = Math.round(hf.sizeX / hf.cell);
+    const g = this.sampleGrid(hf.minX, hf.minZ, ncols + 1, nrows + 1, hf.cell);
     const heights = new Float32Array((nrows + 1) * (ncols + 1));
     for (let c = 0; c <= ncols; c++) {
-      const x = hf.minX + c * hf.cell;
-      for (let r = 0; r <= nrows; r++) {
-        const z = hf.minZ + r * hf.cell;
-        heights[r + c * (nrows + 1)] = this.heightAt(x, z);
-      }
+      for (let r = 0; r <= nrows; r++) heights[r + c * (nrows + 1)] = g[r * (ncols + 1) + c];
     }
     return { nrows, ncols, heights };
   }
 
-  /** Polyline for a guardrail: offset from centreline, sampled every `step` metres. */
-  railPath(rail: RailSection, offset: number, step = 2): THREE.Vector3[] {
+  /** Distance from the road centreline at which a guardrail stands. */
+  railOffset(rail: RailSection) {
+    return this.roads[rail.road].half + 2.5;
+  }
+
+  /** Polyline for a guardrail (y = ground height), sampled every `step` metres. */
+  railPath(rail: RailSection, offset = this.railOffset(rail), step = 2): THREE.Vector3[] {
+    const road = this.roads[rail.road];
     const out: THREE.Vector3[] = [];
-    const n = Math.max(2, Math.ceil(((rail.to - rail.from) * this.length) / step));
+    const n = Math.max(2, Math.ceil(((rail.to - rail.from) * road.length) / step));
     for (let i = 0; i <= n; i++) {
-      const t = rail.from + ((rail.to - rail.from) * i) / n;
-      const p = this.curve.getPointAt(t % 1);
-      const tan = this.curve.getTangentAt(t % 1);
+      let t = rail.from + ((rail.to - rail.from) * i) / n;
+      t = road.closed ? ((t % 1) + 1) % 1 : Math.min(1, Math.max(0, t));
+      const p = road.curve.getPointAt(t);
+      const tan = road.curve.getTangentAt(t);
       const left = new THREE.Vector3(tan.z, 0, -tan.x).normalize();
-      out.push(p.addScaledVector(left, rail.side * offset));
+      p.addScaledVector(left, rail.side * offset);
+      p.y = this.heightAt(p.x, p.z);
+      out.push(p);
     }
     return out;
   }
 
-  /** Point on the road centreline nearest to (x, z), with its travel heading. */
+  /** Point on the nearest road centreline, raised for spawning, with its travel heading. */
   resetPose(x: number, z: number) {
     const n = this.nearest(x, z);
+    const road = this.roads[n ? n.road : 0];
     const i = n ? n.index : 0;
-    const p = this.samples[i];
-    const t = this.tangents[i];
-    return { pos: new THREE.Vector3(p.x, 0.6, p.z), yaw: Math.atan2(t.x, t.z) };
+    const p = road.samples[i];
+    return { pos: new THREE.Vector3(p.x, p.y + 0.6, p.z), yaw: road.heading(i) };
+  }
+
+  /** Starting grid: staggered two-by-two behind the start/finish line (circuit sample 0). */
+  gridSlots() {
+    const g = this.data.grid;
+    const road = this.roads[Math.max(0, this.roads.findIndex((r) => r.id === g.road))];
+    const n = road.samples.length;
+    const out: { pos: THREE.Vector3; yaw: number; index: number }[] = [];
+    for (let k = 0; k < g.slots; k++) {
+      const i = (n - Math.round(g.firstGap + k * g.spacing)) % n;
+      const p = road.samples[i];
+      const side = k % 2 === 0 ? -1 : 1; // pole on the right
+      const q = p.clone().addScaledVector(road.left(i), side * g.lateral);
+      q.y = p.y + 0.6;
+      out.push({ pos: q, yaw: road.heading(i), index: i });
+    }
+    return out;
   }
 }

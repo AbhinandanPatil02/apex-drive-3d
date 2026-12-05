@@ -1,0 +1,56 @@
+{
+  "name": "Kestrel Valley",
+  "terrain": {
+    "comment": "Macro height = sum of gaussian hills. Roads follow it (smoothed). Physics heightfield covers the road area + margin.",
+    "margin": 70,
+    "cell": 1,
+    "hills": [
+      { "x": -260, "z": 70, "h": 26, "sigma": 100, "comment": "hill road climbs this one" },
+      { "x": 520, "z": 430, "h": 46, "sigma": 130 },
+      { "x": -120, "z": -560, "h": 38, "sigma": 150 },
+      { "x": 700, "z": -260, "h": 55, "sigma": 170 },
+      { "x": -620, "z": 380, "h": 60, "sigma": 190 },
+      { "x": 150, "z": 760, "h": 42, "sigma": 170 }
+    ],
+    "outerSize": 3200
+  },
+  "roads": [
+    {
+      "id": "circuit",
+      "closed": true,
+      "width": 13,
+      "comment": "Travel direction = point order. First point = start/finish line. Main straight runs +Z along x=0.",
+      "points": [
+        [0, 40], [0, 130], [0, 220], [20, 300], [90, 332], [180, 312], [232, 252], [222, 172], [162, 122],
+        [150, 52], [210, -8], [300, -20], [360, -80], [342, -180], [262, -232], [152, -222], [90, -262],
+        [30, -242], [0, -150], [0, -55]
+      ],
+      "rails": [
+        { "from": 0.1, "to": 0.2, "side": -1 },
+        { "from": 0.27, "to": 0.36, "side": -1 },
+        { "from": 0.5, "to": 0.6, "side": -1 },
+        { "from": 0.62, "to": 0.72, "side": -1 },
+        { "from": 0.79, "to": 0.88, "side": -1 }
+      ],
+      "kerbs": true,
+      "centreLine": false
+    },
+    {
+      "id": "hill",
+      "closed": false,
+      "width": 9,
+      "comment": "Free-roam mountain road: leaves the main straight, climbs the western hill, rejoins the straight.",
+      "points": [
+        [0, -95], [-8, -70], [-35, -40], [-90, -35], [-160, -30], [-230, -10], [-290, 30], [-330, 90],
+        [-310, 160], [-250, 185], [-180, 160], [-120, 135], [-60, 125], [-20, 135], [-4, 155], [0, 175]
+      ],
+      "rails": [
+        { "from": 0.3, "to": 0.62, "side": 1 },
+        { "from": 0.62, "to": 0.78, "side": -1 }
+      ],
+      "kerbs": false,
+      "centreLine": true
+    }
+  ],
+  "grid": { "road": "circuit", "slots": 6, "firstGap": 9, "spacing": 8, "lateral": 2.8 }
+}

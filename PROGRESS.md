@@ -122,6 +122,28 @@ Plan: (1) world layout JSON: ~2 km circuit, 6-car grid, hill road with real elev
 (2) Blender kits (visible window): props, buildings, vegetation; (3) checkpoints + Day/Night presets;
 (4) supercar + sedan from the parametric car builder.
 
+**Step 1 — world layout ✅** (src/config/world.json → 	rackLayout.ts → physics + visuals)
+- "Kestrel Valley": 1,757 m circuit (340 m start/finish straight, 17 corners), 842 m hill road that leaves the
+  straight, climbs a hill to 26 m (max grade 12%) and rejoins it. Roads follow the terrain, smoothed along their length.
+- Terrain: gaussian hills + grass bumps; roads flat across with embankments/cuttings blending into the hillside.
+  Rapier heightfield 850×750 m at 1 m (built in ~0.2 s); invisible boundary walls at its edge.
+  Visual terrain: 42 chunks with 2 LODs (2 m / 8 m, skirts) + one coarse scenic outer ring (3.2 km).
+- Markings: edge lines (broken at junctions), dashed centre line on the hill road, red/white kerbs auto-placed on the
+  inside of tight corners (kerb surface: slight shake), chequered start/finish line, 6 painted grid boxes (staggered).
+- Guardrails follow slopes (pitched colliders); 5 sections on the circuit, 2 on the hill road.
+- Spawn on pole position; R resets to the nearest point on any road at the right height.
+- Tests: physics 37/37 (new: heightfield incl. hill, circuit length, hill climb, grid slots, 6 cars settle on the grid);
+  Playwright 7/7 incl. new m3-world (grid spawn, hill road at 25.6 m, 116–141 draws, 234k tris, clean console).
+- Dev tools: 
+ode tools/world-inspect.ts out.svg (lengths, grades, clearances, top-down map), 	ools/svg-to-png.ts.
+- Known: grass texture tiling visible on distant slopes (macro variation planned with the environment kit);
+  a perfectly vertical ray exactly on a whole-metre grid line can slip through the heightfield (Rapier edge case,
+  irrelevant for wheels). Class is still named TestTrack (rename when Game.ts is next refactored).
+
+**Sports car + audio (done in a parallel session, commits a67eaec, c8c7a23)**: convertible soft top (B), matte black
+racing look (splitter, skirts, wing, air vents), procedural Web Audio with a cross-plane V8 AudioWorklet (engine,
+shifts, nitro, tyre squeal, wind, crash, indicator tick; M = mute) — covers most of the M4 audio item.
+
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
 - Blender MCP not used (per brief); all assets are reproducible scripts.
