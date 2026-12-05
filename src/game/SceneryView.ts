@@ -6,8 +6,9 @@ import type { Placement } from './scenery.ts';
 const KITS = ['assets/models/env/props.glb', 'assets/models/env/buildings.glb', 'assets/models/env/vegetation.glb'];
 /** Few, large, unique objects: plain meshes. Everything else is instanced. */
 const UNIQUE = new Set(['SM_PitGarage', 'SM_Grandstand', 'SM_ControlTower', 'SM_House', 'SM_Shed', 'SM_Gantry_Start']);
-/** assets with a far version named <asset>_LOD1 */
-const LOD_DIST = 120;
+/** assets with simpler versions named <asset>_LOD1 (mid) and <asset>_LOD2 (far billboard), switched at these
+ *  camera distances (m). Only the near level casts shadows. */
+const LOD_DIST = [75, 160];
 
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 
@@ -29,6 +30,15 @@ function cutout(src: THREE.MeshStandardMaterial) {
       m.map.colorSpace = THREE.SRGBColorSpace;
       m.map.anisotropy = 4;
     }
+    // cards carry bent (crown-centre) normals: keep them on both faces instead of flipping for the back face,
+    // otherwise half of every crown turns dark
+    m.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replaceAll('* faceDirection', '').replaceAll('*= faceDirection', '*= 1.0'),
+      );
+    };
+    m.customProgramCacheKey = () => 'foliage-bent-normals';
     cutouts.set(src.uuid, m);
   }
   return m;
@@ -40,7 +50,7 @@ export class SceneryView {
   /** street-lamp lens materials (night preset turns their emission up) */
   readonly lampMaterials: THREE.MeshStandardMaterial[] = [];
   readonly gantryMaterials: THREE.MeshStandardMaterial[] = [];
-  private lodSets: { near: THREE.InstancedMesh[]; far: THREE.InstancedMesh[]; items: Placement[] }[] = [];
+  private lodSets: { levels: THREE.InstancedMesh[][]; items: Placement[] }[] = [];
   private lodTimer = 0;
   private readonly uniqueCounts: Record<string, number> = {};
   private readonly m = new THREE.Matrix4();
@@ -107,6 +117,7 @@ export class SceneryView {
 
   private constructor(placements: Placement[], parts: Map<string, Part[]>) {
     this.group.name = 'Scenery';
+    if (import.meta.env.DEV) (window as unknown as { __scenery: SceneryView }).__scenery = this;
     for (const list of parts.values()) {
       for (const p of list) {
         const mat = p.material as THREE.MeshStandardMaterial;
@@ -149,16 +160,19 @@ export class SceneryView {
         }
         continue;
       }
-      const far = parts.get(`${asset}_LOD1`);
       const tinted = asset.startsWith('SM_Tree') || asset === 'SM_Bush' || asset === 'SM_Rock';
       const nearMeshes = near.map((part) => this.instanced(asset, part, items.length, true, tinted));
-      if (!far) {
+      const levels = [nearMeshes];
+      for (const suffix of ['_LOD1', '_LOD2']) {
+        const lod = parts.get(asset + suffix);
+        if (lod) levels.push(lod.map((part) => this.instanced(asset + suffix, part, items.length, false, tinted)));
+      }
+      if (levels.length === 1) {
         nearMeshes.forEach((im) => items.forEach((it, i) => this.place(im, i, it, tinted)));
         nearMeshes.forEach((im) => this.finish(im, items.length));
         continue;
       }
-      const farMeshes = far.map((part) => this.instanced(`${asset}_LOD1`, part, items.length, false, tinted));
-      this.lodSets.push({ near: nearMeshes, far: farMeshes, items });
+      this.lodSets.push({ levels, items });
     }
   }
 
@@ -178,9 +192,9 @@ export class SceneryView {
     this.m.compose(new THREE.Vector3(it.x, it.y, it.z), this.q, new THREE.Vector3(it.scale, it.scale, it.scale));
     im.setMatrixAt(i, this.m);
     if (tinted) {
-      // natural variation: brightness ±14%, slight yellow/blue-green shift
+      // natural variation: darker overall, brightness ±12%, slight yellow / blue-green shift
       const t = it.tint;
-      this.col.setRGB(0.86 + t * 0.28 + (t > 0.7 ? 0.06 : 0), 0.88 + t * 0.24, 0.9 + (1 - t) * 0.16);
+      this.col.setRGB(0.68 + t * 0.24 + (t > 0.7 ? 0.05 : 0), 0.74 + t * 0.2, 0.72 + (1 - t) * 0.14);
       im.setColorAt(i, this.col);
     }
   }
@@ -191,28 +205,51 @@ export class SceneryView {
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
   }
 
-  /** Swap trees between detailed (near) and simple (far) versions around the camera, a few times a second. */
+  /** Swap trees between detailed / mid / billboard versions around the camera, a few times a second. */
   update(dt: number, camPos: THREE.Vector3, force = false) {
     this.lodTimer -= dt;
     if (this.lodTimer > 0 && !force) return;
     this.lodTimer = 0.25;
-    const d2 = LOD_DIST * LOD_DIST;
+    const d2 = LOD_DIST.map((d) => d * d);
     for (const set of this.lodSets) {
-      let n = 0;
-      let f = 0;
+      const counts = set.levels.map(() => 0);
+      const last = set.levels.length - 1;
       for (const it of set.items) {
-        const near = (it.x - camPos.x) ** 2 + (it.z - camPos.z) ** 2 < d2;
-        if (near) {
-          for (const im of set.near) this.place(im, n, it, !!im.instanceColor);
-          n++;
-        } else {
-          for (const im of set.far) this.place(im, f, it, !!im.instanceColor);
-          f++;
-        }
+        const dd = (it.x - camPos.x) ** 2 + (it.z - camPos.z) ** 2;
+        let l = 0;
+        while (l < last && dd >= d2[l]) l++;
+        for (const im of set.levels[l]) this.place(im, counts[l], it, !!im.instanceColor);
+        counts[l]++;
       }
-      for (const im of set.near) this.finish(im, n);
-      for (const im of set.far) this.finish(im, f);
+      set.levels.forEach((ims, l) => ims.forEach((im) => this.finish(im, counts[l])));
     }
+  }
+
+  /** Dev: which scene objects issue draws (top-level name → meshes, of which shadow casters, triangles). */
+  drawBreakdown() {
+    let root: THREE.Object3D = this.group;
+    while (root.parent) root = root.parent;
+    const out: Record<string, { meshes: number; shadow: number; tris: number }> = {};
+    root.traverseVisible((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if ((o.parent as THREE.LOD | null)?.isLOD) {
+        const lod = o.parent as THREE.LOD;
+        if (lod.levels[lod.getCurrentLevel()]?.object !== o) return;
+      }
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh && (mesh as THREE.InstancedMesh).count === 0) return;
+      // group by the second level under the scene root (World/<part>, Car/<part>); scenery by asset name
+      const path: THREE.Object3D[] = [];
+      for (let p: THREE.Object3D | null = o; p && p !== root; p = p.parent) path.unshift(p);
+      const key = path.includes(this.group) ? `scenery:${o.name}` : path.slice(0, 2).map((p) => p.name || p.type).join('/');
+      const e = (out[key] ??= { meshes: 0, shadow: 0, tris: 0 });
+      const g = mesh.geometry;
+      const tri = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      e.meshes++;
+      if (mesh.castShadow) e.shadow++;
+      e.tris += tri * ((mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).count : 1);
+    });
+    return out;
   }
 
   /** Visible instance count per asset name (near and _LOD1 listed separately). */

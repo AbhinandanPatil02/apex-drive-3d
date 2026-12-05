@@ -73,6 +73,8 @@ class Asset:
         self.bm = bmesh.new()
         self.mats = []
         self.card_uvs = {}  # face index -> uv list (atlas cards); other faces get metre-scale box UVs
+        self.card_nrm = {}  # face index -> fn(co) -> custom normal (foliage: crown-centre normals)
+        self.card_ao = {}   # face index -> fn(co) -> 0..1 brightness, exported as vertex colour
 
     def _slot(self, m):
         if m not in self.mats:
@@ -169,14 +171,19 @@ class Asset:
         bmesh.ops.transform(bm, matrix=T(*loc), verts=bm.verts)
         self._merge(bm, m, smooth)
 
-    def card(self, m, corners, uvs):
-        """Single quad with explicit UVs (texture atlas card), corners counter-clockwise."""
+    def card(self, m, corners, uvs, nrm=None, ao=None):
+        """Single quad with explicit UVs (texture atlas card), corners counter-clockwise.
+        nrm(co) -> Vector: custom (bent) normal per corner; ao(co) -> brightness 0..1 as vertex colour."""
         vs = [self.bm.verts.new(c) for c in corners]
         f = self.bm.faces.new(vs)
         f.material_index = self._slot(m)
         f.smooth = True
         self.bm.faces.index_update()
         self.card_uvs[f.index] = uvs
+        if nrm:
+            self.card_nrm[f.index] = nrm
+        if ao:
+            self.card_ao[f.index] = ao
 
     def build(self, col):
         me = bpy.data.meshes.new(self.name)
@@ -204,6 +211,25 @@ class Asset:
         self.bm.free()
         for m in self.mats:
             me.materials.append(m)
+        if self.card_nrm:
+            # custom split normals: bent card normals, everything else keeps its computed normal
+            normals = [Vector(cn.vector) for cn in me.corner_normals]
+            for poly in me.polygons:
+                fn = self.card_nrm.get(poly.index)
+                if fn:
+                    for li in poly.loop_indices:
+                        normals[li] = fn(Vector(me.vertices[me.loops[li].vertex_index].co)).normalized()
+            me.normals_split_custom_set(normals)
+        if self.card_ao:
+            ca = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
+            for poly in me.polygons:
+                fn = self.card_ao.get(poly.index)
+                for li in poly.loop_indices:
+                    v = fn(Vector(me.vertices[me.loops[li].vertex_index].co)) if fn else 1.0
+                    v = max(0.0, min(1.0, v))
+                    ca.data[li].color = (v, v, v, 1.0)
+            me.color_attributes.active_color = ca
+            me.color_attributes.render_color_index = 0
         obj = bpy.data.objects.new(self.name, me)
         col.objects.link(obj)
         return obj
@@ -214,7 +240,7 @@ def tris(obj):
 
 
 # ------------------------------------------------------------------ export / preview / run
-def export_glb(objs, filepath):
+def export_glb(objs, filepath, vertex_colors=False):
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
     for o in objs:
@@ -224,6 +250,8 @@ def export_glb(objs, filepath):
     kw = dict(filepath=filepath, export_format="GLB", use_selection=True, export_apply=True, export_yup=True,
               export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=6,
               export_cameras=False, export_lights=False, export_animations=False, export_extras=False)
+    if vertex_colors:  # Blender 4.2+: 'ACTIVE' exports the active colour attribute even if no material uses it
+        kw.update(export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_colors=True)
     bpy.ops.export_scene.gltf(**{k: v for k, v in kw.items() if k in props})
     kb = os.path.getsize(filepath) / 1024
     print(f"[apex] exported {filepath} ({kb:.0f} KB)")

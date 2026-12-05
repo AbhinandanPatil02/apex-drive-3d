@@ -60,7 +60,7 @@ test('M3 world: grid spawn, hill road elevation, budgets, clean console', async 
   console.log('scenery', JSON.stringify(scen));
   expect(scen.SM_PitGarage).toBe(1);
   expect(scen.SM_Grandstand).toBe(1);
-  expect((scen.SM_Tree_Pine ?? 0) + (scen.SM_Tree_Pine_LOD1 ?? 0)).toBeGreaterThan(500);
+  expect((scen.SM_Tree_Pine ?? 0) + (scen.SM_Tree_Pine_LOD1 ?? 0) + (scen.SM_Tree_Pine_LOD2 ?? 0)).toBeGreaterThan(500);
   console.log('render stats at grid', st0, 'on hill', await stats(page), 'heights', { lowY, top: s2.pos[1] });
   expect(st0.calls).toBeLessThan(200);
   expect(st0.triangles).toBeLessThan(500_000);

@@ -1,6 +1,6 @@
 {
   "props": {
-    "kb": 29.9,
+    "kb": 41.5,
     "assets": {
       "SM_StreetLight": 124,
       "SM_Barrier": 28,
@@ -17,7 +17,7 @@
     "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_props.png"
   },
   "buildings": {
-    "kb": 20.9,
+    "kb": 27.0,
     "assets": {
       "SM_PitGarage": 216,
       "SM_Grandstand": 372,
@@ -28,16 +28,18 @@
     "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_buildings.png"
   },
   "vegetation": {
-    "kb": 11.8,
+    "kb": 835.1,
     "assets": {
-      "SM_Tree_Pine": 232,
-      "SM_Tree_Pine_LOD1": 36,
-      "SM_Tree_Broad": 216,
-      "SM_Tree_Broad_LOD1": 96,
-      "SM_Bush": 60,
+      "SM_Tree_Pine": 448,
+      "SM_Tree_Pine_LOD1": 260,
+      "SM_Tree_Broad": 604,
+      "SM_Tree_Broad_LOD1": 152,
+      "SM_Tree_Pine_LOD2": 8,
+      "SM_Tree_Broad_LOD2": 8,
+      "SM_Bush": 64,
       "SM_Rock": 80
     },
     "preview": "D:\\animation\\apex-drive-3d\\blender\\previews\\env_vegetation.png"
   },
-  "seconds": 18.6
+  "seconds": 3.4
 }
