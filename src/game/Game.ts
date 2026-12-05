@@ -11,7 +11,7 @@ import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
-import { SHADOW_MAP_SIZE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
+import { SHADOW_MAP_SIZE, PIXEL_RATIO_CAP, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
@@ -101,7 +101,8 @@ export class Game {
       background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(120,10,10,0.55) 100%)',
     } satisfies Partial<CSSStyleDeclaration>);
     Object.assign(this.toast.style, {
-      position: 'fixed', top: '18px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
+      // on phones the touch light/camera row is at the top centre: toasts go just below it
+      position: 'fixed', top: TouchControls.wanted() ? '84px' : '18px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
       borderRadius: '8px', background: 'rgba(10,12,16,0.6)', color: '#e8ebef', font: '600 13px system-ui, sans-serif',
       letterSpacing: '0.04em', pointerEvents: 'none', opacity: '0', transition: 'opacity .25s',
     } satisfies Partial<CSSStyleDeclaration>);
@@ -123,8 +124,13 @@ export class Game {
 
   /** Apply (and save) settings: graphics, camera, audio, key bindings. */
   applySettings(s: Settings) {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25) * s.resolutionScale);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_CAP[s.quality]) * s.resolutionScale);
     this.resize();
+    // view distance + detail per preset (draw-call / triangle budgets, brief §10)
+    this.camera.far = VIEW_DISTANCE[s.quality];
+    this.camera.updateProjectionMatrix();
+    this.lighting?.setViewScale(s.quality === 'low' ? 0.62 : 1);
+    this.track?.setLowDetail(s.quality === 'low');
     this.lighting.setShadowMapSize(SHADOW_MAP_SIZE[s.shadows]);
     this.hud.showFps = s.showFps;
     if (this.rig) this.rig.settings = { distance: s.cameraDistance, height: s.cameraHeight, sensitivity: s.cameraSensitivity, mouseLook: s.mouseSensitivity };
@@ -162,7 +168,7 @@ export class Game {
     this.remote = new RemoteCars(RAPIER, this.world, net.you);
     this.scene.add(this.remote.group);
     this.board = new RaceBoard(this.hud.root);
-    Object.assign(this.board.el.style, { position: 'absolute', left: '18px', top: '142px' });
+    this.board.el.classList.add('racebd');
     const onRoom = (room: RoomInfo) => {
       this.remote?.sync(room.players);
       this.onRoomRace(room);
@@ -597,6 +603,9 @@ export class Game {
           return hit ? { gap: +(c.y - r - hit.point.y).toFixed(3), on: hit.object.name } : { gap: null, on: '' };
         });
       },
+      /** dev: what is drawn (scene part -> meshes / shadow casters / triangles) */
+      breakdown: () => this.track.view?.drawBreakdown(),
+      scene: () => (import.meta.env.DEV ? this.scene : null),
       /** test helper: place the car on road `road` at fraction t (0..1), facing the travel direction */
       toRoad: (road: number, t: number) => {
         const r = this.track.layout.roads[road];

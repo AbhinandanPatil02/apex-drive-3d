@@ -1,0 +1,51 @@
+import { test, expect } from '@playwright/test';
+
+// Measures draw calls / triangles per quality preset at several spots around the track (brief §10 budget table)
+// and writes test-shots/m8-budget.json. Budgets are asserted; FPS is logged (headless GPU timing is indicative only).
+type Apex = {
+  ready: boolean;
+  toRoad: (road: number, t: number) => void;
+  stats: () => { calls: number; triangles: number };
+  setQuality?: (q: string) => void;
+};
+const BUDGET = { low: { calls: 120, tris: 200_000 }, medium: { calls: 200, tris: 500_000 }, high: { calls: 300, tris: 800_000 } } as const;
+const SPOTS = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
+
+for (const q of ['low', 'medium', 'high'] as const) {
+  test(`M8 budget: ${q}`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.addInitScript((q) => localStorage.setItem('apex-drive-3d.settings.v1', JSON.stringify({ quality: q, ...(q === 'low' ? { resolutionScale: 0.75, shadows: 'off' } : { resolutionScale: 1, shadows: q }), showFps: true })), q);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/?drive&car=sports');
+    await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 90_000 });
+    const rows: { t: number; calls: number; tris: number; fps: number }[] = [];
+    for (const t of SPOTS) {
+      await page.evaluate((t) => (window as unknown as { __apex: Apex }).__apex.toRoad(0, t), t);
+      await page.waitForTimeout(700);
+      const r = await page.evaluate(async () => {
+        const apex = (window as unknown as { __apex: Apex }).__apex;
+        let maxCalls = 0, maxTris = 0;
+        const t0 = performance.now();
+        let frames = 0;
+        await new Promise<void>((res) => {
+          const step = () => {
+            const s = apex.stats();
+            maxCalls = Math.max(maxCalls, s.calls);
+            maxTris = Math.max(maxTris, s.triangles);
+            frames++;
+            if (performance.now() - t0 < 1000) requestAnimationFrame(step);
+            else res();
+          };
+          requestAnimationFrame(step);
+        });
+        return { calls: maxCalls, tris: maxTris, fps: Math.round((frames * 1000) / (performance.now() - t0)) };
+      });
+      rows.push({ t, ...r });
+    }
+    await page.screenshot({ path: `test-shots/m8-${q}.png` });
+    console.log(q, JSON.stringify(rows));
+    const worst = { calls: Math.max(...rows.map((r) => r.calls)), tris: Math.max(...rows.map((r) => r.tris)) };
+    expect(worst.calls, `${q} draw calls`).toBeLessThanOrEqual(BUDGET[q].calls);
+    expect(worst.tris, `${q} triangles`).toBeLessThanOrEqual(BUDGET[q].tris);
+  });
+}

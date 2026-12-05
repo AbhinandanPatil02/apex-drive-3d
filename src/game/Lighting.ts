@@ -107,6 +107,13 @@ export class Lighting {
     this.apply();
   }
 
+  /** fog distance multiplier (Low quality pulls the fog in to match its shorter view distance) */
+  private viewScale = 1;
+  setViewScale(s: number) {
+    this.viewScale = s;
+    this.apply();
+  }
+
   private apply() {
     const v = PRESETS[this.preset];
     this.sun.color.setHex(v.sunColor);
@@ -118,8 +125,8 @@ export class Lighting {
     this.hemi.intensity = v.hemiIntensity;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.setHex(v.fog);
-    fog.near = v.fogNear;
-    fog.far = v.fogFar;
+    fog.near = v.fogNear * this.viewScale;
+    fog.far = v.fogFar * this.viewScale;
     if (this.preset === 'night' && !this.nightSky && this.renderer) this.nightSky = buildNightSky(this.renderer, v.dir);
     const sky = this.preset === 'night' ? this.nightSky : this.daySky;
     if (sky) {

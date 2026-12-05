@@ -9,6 +9,8 @@ const UNIQUE = new Set(['SM_PitGarage', 'SM_Grandstand', 'SM_ControlTower', 'SM_
 /** assets with simpler versions named <asset>_LOD1 (mid) and <asset>_LOD2 (far billboard), switched at these
  *  camera distances (m). Only the near level casts shadows. */
 const LOD_DIST = [75, 160];
+/** Low quality: trees drop to the simpler versions sooner */
+const LOD_DIST_LOW = [45, 110];
 
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 
@@ -208,12 +210,15 @@ export class SceneryView {
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
   }
 
+  /** Low quality: nearer LOD switches */
+  low = false;
+
   /** Swap trees between detailed / mid / billboard versions around the camera, a few times a second. */
   update(dt: number, camPos: THREE.Vector3, force = false) {
     this.lodTimer -= dt;
     if (this.lodTimer > 0 && !force) return;
     this.lodTimer = 0.25;
-    const d2 = LOD_DIST.map((d) => d * d);
+    const d2 = (this.low ? LOD_DIST_LOW : LOD_DIST).map((d) => d * d);
     for (const set of this.lodSets) {
       // only rebuild (and re-upload) a set when some tree actually changed level: buffer uploads are what
       // costs on integrated GPUs, not this loop

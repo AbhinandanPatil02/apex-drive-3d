@@ -38,6 +38,7 @@ export class TestTrack {
     this.spawn.yaw = slot.yaw;
     this.ready = SceneryView.create(this.scenery).then((v) => {
       this.view = v;
+      v.low = this.low;
       this.group.add(v.group);
     });
   }
@@ -140,13 +141,36 @@ export class TestTrack {
   }
 
   // ---------------------------------------------------------------- terrain
+  private terrain?: THREE.Group;
+  private grass?: THREE.MeshStandardMaterial;
+  private low = false;
+
+  /** Low quality: coarser terrain near the car (4 m grid instead of 2 m) and an extra far level; nearer tree LODs. */
+  setLowDetail(low: boolean) {
+    if (low === this.low) return;
+    this.low = low;
+    if (this.view) {
+      this.view.low = low;
+      this.view.update(0, new THREE.Vector3(), true);
+    }
+    this.buildTerrain(0);
+  }
+
   private buildTerrain(anisotropy: number) {
-    const grass = this.loadPbr('aerial_grass_rock', '1k', 1 / 9, anisotropy);
+    if (this.terrain) {
+      this.terrain.removeFromParent();
+      this.terrain.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) m.geometry.dispose();
+      });
+    }
+    const grass = (this.grass ??= this.loadPbr('aerial_grass_rock', '1k', 1 / 9, anisotropy));
     grass.color.setRGB(0.82, 0.88, 0.78);
     grass.normalScale.set(0.7, 0.7);
     const L = this.layout;
     const hf = L.heightfield;
-    const CH = 128;
+    // Low: bigger chunks = fewer draw calls (each chunk is one draw)
+    const CH = this.low ? 256 : 128;
     const nCx = Math.ceil(hf.sizeX / CH);
     const nCz = Math.ceil(hf.sizeZ / CH);
     const terrain = new THREE.Group();
@@ -162,8 +186,9 @@ export class TestTrack {
         // geometry is built in world space, then re-centred so LOD distance is measured to the chunk itself
         const cxw = x0 + w / 2;
         const czw = z0 + d / 2;
-        for (const [step, dist] of [[2, 0], [8, 240]] as const) {
-          const m = this.chunkMesh(x0, z0, w, d, step, grass, step === 2);
+        const levels: [number, number][] = this.low ? [[4, 0], [8, 140], [16, 200]] : [[2, 0], [8, 240]];
+        for (const [step, dist] of levels) {
+          const m = this.chunkMesh(x0, z0, w, d, step, grass, dist === 0);
           m.geometry.translate(-cxw, 0, -czw);
           m.geometry.computeBoundingSphere();
           lod.addLevel(m, dist);
@@ -174,6 +199,7 @@ export class TestTrack {
     }
     terrain.add(this.outerTerrain(grass));
     this.group.add(terrain);
+    this.terrain = terrain;
   }
 
   /** Terrain patch with world-space UVs and a skirt (hides cracks between LOD levels). */
@@ -236,7 +262,7 @@ export class TestTrack {
     const L = this.layout;
     const hf = L.heightfield;
     const size = L.data.terrain.outerSize;
-    const step = 24;
+    const step = this.low ? 48 : 24; // Low: a quarter of the triangles (it is mostly in the fog)
     const n = Math.round(size / step) + 1;
     const x0 = -size / 2 + (hf.minX + hf.sizeX / 2);
     const z0 = -size / 2 + (hf.minZ + hf.sizeZ / 2);

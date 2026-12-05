@@ -32,6 +32,11 @@ export const QUALITY_PRESETS: Record<Quality, { resolutionScale: number; shadows
   high: { resolutionScale: 1, shadows: 'high' },
 };
 
+/** Device pixel ratio cap per preset (brief §10), before the resolution scale. */
+export const PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1, medium: 1.25, high: 1.5 };
+/** View distance per preset (m): camera far plane; fog is pulled in to match on Low. */
+export const VIEW_DISTANCE: Record<Quality, number> = { low: 950, medium: 3000, high: 3000 };
+
 /** Shadow map size per shadow setting (0 = no shadows). */
 export const SHADOW_MAP_SIZE: Record<ShadowQuality, number> = { off: 0, low: 512, medium: 1024, high: 2048 };
 
