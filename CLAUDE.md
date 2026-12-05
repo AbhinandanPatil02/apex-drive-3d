@@ -30,5 +30,14 @@ Rapier (`@dimforge/rapier3d-compat`) · Cloudflare Worker + Durable Objects (SQL
   vegetation-artist, genre-racing-sports, asset-optimization, lod-pipeline, export-pipeline, qa-review.
   The brief overrides skill advice (no Unity/Unreal exports, web budgets, MCP not used).
 
+## Code conventions
+- Imports use explicit `.ts` extensions so physics/config modules also run in plain Node (`npm run test:physics`).
+  Keep `src/vehicles/VehiclePhysics.ts` and `src/config/*` free of TS-only runtime syntax (enums, parameter properties).
+- Physics frame: chassis origin = car origin on the ground; Rapier wheel axle = -X (forward = up × axle = +Z);
+  positive steer = left. Wheel spin is about local X, positive when rolling forward.
+- `window.__apex.state()` exposes read-only car state for Playwright.
+- Playwright: `.\node_modules\.bin\playwright.cmd test` with PLAYWRIGHT_BROWSERS_PATH/TEMP on D:.
+- PowerShell 5.1 `Get-Content` reads ANSI by default — use the Edit tool or `-Encoding UTF8`.
+
 ## Milestone routine
 `npm run build` clean → Playwright screenshots + clean console → update PROGRESS.md → git commit → summary.

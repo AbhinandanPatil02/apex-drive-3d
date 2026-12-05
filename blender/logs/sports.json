@@ -1,0 +1,71 @@
+{
+  "lod1": {
+    "triangles": 9384,
+    "objects": {
+      "Body": 4708,
+      "Glass": 356,
+      "Light_Head_L": 96,
+      "Light_Head_R": 96,
+      "Light_Ind_FL": 96,
+      "Light_Ind_FR": 96,
+      "Light_Tail_L": 96,
+      "Light_Tail_R": 96,
+      "Light_Brake": 96,
+      "Light_Ind_RL": 96,
+      "Light_Ind_RR": 96,
+      "Light_Reverse": 192,
+      "Grille": 96,
+      "Diffuser": 96,
+      "Wheel_FL": 756,
+      "Caliper_FL": 12,
+      "Wheel_FR": 756,
+      "Caliper_FR": 12,
+      "Wheel_RL": 756,
+      "Caliper_RL": 12,
+      "Wheel_RR": 756,
+      "Caliper_RR": 12
+    }
+  },
+  "lod0": {
+    "triangles": 40904,
+    "objects": {
+      "Body": 25892,
+      "Glass": 1332,
+      "Light_Head_L": 96,
+      "Light_Head_R": 96,
+      "Light_Ind_FL": 96,
+      "Light_Ind_FR": 96,
+      "Light_Tail_L": 96,
+      "Light_Tail_R": 96,
+      "Light_Brake": 96,
+      "Light_Ind_RL": 96,
+      "Light_Ind_RR": 96,
+      "Light_Reverse": 192,
+      "Grille": 96,
+      "Diffuser": 96,
+      "Wheel_FL": 2352,
+      "Caliper_FL": 108,
+      "Wheel_FR": 2352,
+      "Caliper_FR": 108,
+      "Wheel_RL": 2352,
+      "Caliper_RL": 108,
+      "Wheel_RR": 2352,
+      "Caliper_RR": 108,
+      "Interior": 1016,
+      "SteeringWheel": 608,
+      "Mirrors": 816,
+      "Exhaust": 152
+    }
+  },
+  "dimensions_m": [
+    1.904,
+    4.5,
+    1.12
+  ],
+  "previews": [
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_front34.png",
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_rear34.png",
+    "D:\\animation\\apex-drive-3d\\blender\\previews\\sports_side.png"
+  ],
+  "seconds": 5.7
+}

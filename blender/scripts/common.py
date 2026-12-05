@@ -69,6 +69,16 @@ def save_blend(name):
     return out
 
 
+def step(msg):
+    """Log a build stage; in the visible Blender window, redraw so the user can watch progress."""
+    print(f"[apex] {msg}", flush=True)
+    if not is_headless():
+        try:
+            bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
+        except Exception:
+            pass
+
+
 def show_in_viewport():
     """When running with the UI, frame everything in the 3D viewport once the window is ready."""
     if is_headless():
