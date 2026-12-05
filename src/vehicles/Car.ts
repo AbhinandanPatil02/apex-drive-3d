@@ -2,7 +2,7 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { CarConfig } from '../config/cars.ts';
 import { CarModel } from './CarModel.ts';
-import { VehiclePhysics, type DriveInput } from './VehiclePhysics.ts';
+import { VehiclePhysics, type DriveInput, type SurfaceFn } from './VehiclePhysics.ts';
 
 /** Local player car: physics + visuals, with render interpolation between fixed physics steps. */
 export class Car {
@@ -15,9 +15,16 @@ export class Car {
   readonly renderPos = new THREE.Vector3();
   readonly renderQuat = new THREE.Quaternion();
 
-  static async create(R: typeof RAPIER_NS, world: RAPIER_NS.World, cfg: CarConfig, pos: THREE.Vector3, yaw: number) {
+  static async create(
+    R: typeof RAPIER_NS,
+    world: RAPIER_NS.World,
+    cfg: CarConfig,
+    pos: THREE.Vector3,
+    yaw: number,
+    surface?: SurfaceFn,
+  ) {
     const model = await CarModel.create(cfg.model);
-    return new Car(new VehiclePhysics(R, world, cfg, pos, yaw), model);
+    return new Car(new VehiclePhysics(R, world, cfg, pos, yaw, surface), model);
   }
 
   private constructor(physics: VehiclePhysics, model: CarModel) {

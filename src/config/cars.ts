@@ -25,7 +25,16 @@ export interface CarConfig {
     antiRollFront: number;
     antiRollRear: number;
   };
-  tyres: { gripFront: number; gripRear: number; handbrakeGripRear: number; sideStiffness: number };
+  tyres: {
+    gripFront: number;
+    gripRear: number;
+    handbrakeGripRear: number;
+    sideStiffness: number;
+    /** cornering drag: decel (m/s²) per m/s² of lateral acceleration */
+    scrub: number;
+    /** extra drag from steered front wheels: decel per (rad · m/s) */
+    steerDrag: number;
+  };
   engine: { torqueCurve: [rpm: number, nm: number][]; idleRpm: number; redlineRpm: number; engineBrakeNm: number };
   gearbox: {
     ratios: number[];
@@ -40,8 +49,10 @@ export interface CarConfig {
   /** front share of drive torque for AWD */
   awdFront?: number;
   brakes: { maxForce: number; frontBias: number; handbrakeForce: number };
+  /** max lock = max(highSpeedAngle, maxAngle / (1 + (speed / fadeSpeed)^1.5)) */
   steering: { maxAngle: number; highSpeedAngle: number; fadeSpeed: number; rate: number; returnRate: number };
-  aero: { dragArea: number; rollingResistance: number; downforce: number };
+  /** rolling resistance comes from the surface under each tyre (see trackLayout SURFACES) */
+  aero: { dragArea: number; downforce: number };
   maxSpeedKmh: number;
   cameras: { cockpit: Vec3; hood: Vec3 };
 }
@@ -68,7 +79,7 @@ export const SPORTS: CarConfig = {
     antiRollFront: 26000,
     antiRollRear: 18000,
   },
-  tyres: { gripFront: 1.25, gripRear: 1.2, handbrakeGripRear: 0.55, sideStiffness: 1.0 },
+  tyres: { gripFront: 1.25, gripRear: 1.2, handbrakeGripRear: 0.55, sideStiffness: 1.0, scrub: 0.14, steerDrag: 0.05 },
   engine: {
     torqueCurve: [
       [900, 230], [2000, 330], [3500, 400], [5000, 420], [6200, 400], [7000, 360], [7400, 300],
@@ -88,10 +99,10 @@ export const SPORTS: CarConfig = {
   },
   drive: 'RWD',
   brakes: { maxForce: 21000, frontBias: 0.64, handbrakeForce: 5200 },
-  steering: { maxAngle: 0.56, highSpeedAngle: 0.1, fadeSpeed: 42, rate: 2.6, returnRate: 4.2 },
-  aero: { dragArea: 0.39, rollingResistance: 0.013, downforce: 0.55 },
+  steering: { maxAngle: 0.56, highSpeedAngle: 0.045, fadeSpeed: 9, rate: 2.6, returnRate: 4.2 },
+  aero: { dragArea: 0.39, downforce: 0.55 },
   maxSpeedKmh: 268,
-  cameras: { cockpit: [0.37, 1.06, -0.36], hood: [0, 1.02, 0.55] },
+  cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },
 };
 
 export const CARS: Record<string, CarConfig> = { sports: SPORTS };

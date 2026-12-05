@@ -2,7 +2,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SPORTS, type CarConfig } from '../config/cars.ts';
 import { Keyboard } from '../controls/Keyboard.ts';
-import { ChaseCamera } from '../camera/ChaseCamera.ts';
+import { CameraRig, CAMERA_LABELS } from '../camera/CameraRig.ts';
 import { Car } from '../vehicles/Car.ts';
 import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
 import type { LightState } from '../vehicles/CarModel.ts';
@@ -17,20 +17,25 @@ export class Game {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
   private world!: RAPIER.World;
+  private events!: RAPIER.EventQueue;
   private car!: Car;
   private track!: TestTrack;
   private lighting!: Lighting;
-  private chase = new ChaseCamera(this.camera);
+  private rig!: CameraRig;
   private keys: Keyboard;
   private hud: DebugHud;
+  private crashFlash = document.createElement('div');
+  private toast = document.createElement('div');
+  private toastTimer = 0;
   private acc = 0;
   private last = 0;
   private input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private lights: LightState = { head: 0, tail: false, brake: false, reverse: false, indL: false, indR: false };
   private indicator: 'off' | 'left' | 'right' | 'hazard' = 'off';
   private blinkT = 0;
+  private shake = 0;
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = SPORTS) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS)) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -39,27 +44,72 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
     this.keys = new Keyboard(this.renderer.domElement);
     this.hud = new DebugHud(container);
+    this.buildOverlays();
     window.addEventListener('resize', this.resize);
     this.resize();
+  }
+
+  private buildOverlays() {
+    Object.assign(this.crashFlash.style, {
+      position: 'fixed', inset: '0', pointerEvents: 'none', opacity: '0',
+      background: 'radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(120,10,10,0.55) 100%)',
+    } satisfies Partial<CSSStyleDeclaration>);
+    Object.assign(this.toast.style, {
+      position: 'fixed', top: '18px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
+      borderRadius: '8px', background: 'rgba(10,12,16,0.6)', color: '#e8ebef', font: '600 13px system-ui, sans-serif',
+      letterSpacing: '0.04em', pointerEvents: 'none', opacity: '0', transition: 'opacity .25s',
+    } satisfies Partial<CSSStyleDeclaration>);
+    this.toast.dataset.testid = 'toast';
+    this.container.append(this.crashFlash, this.toast);
+  }
+
+  private showToast(text: string) {
+    this.toast.textContent = text;
+    this.toast.style.opacity = '1';
+    this.toastTimer = 1.4;
   }
 
   async init() {
     await RAPIER.init();
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = STEP;
+    this.events = new RAPIER.EventQueue(true);
     this.lighting = new Lighting(this.scene, { shadowMapSize: 2048 });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.track = new TestTrack(RAPIER, this.world, aniso);
     this.scene.add(this.track.group);
+    const layout = this.track.layout;
     const [, car] = await Promise.all([
       this.lighting.loadSky(this.renderer, 'assets/hdri/sky_day_2k.hdr'),
-      Car.create(RAPIER, this.world, this.carCfg, this.track.spawn.pos, this.track.spawn.yaw),
+      Car.create(RAPIER, this.world, this.carCfg, this.track.spawn.pos, this.track.spawn.yaw, (x, z) => layout.surfaceAt(x, z)),
     ]);
     this.car = car;
     this.scene.add(car.model.root);
+
+    const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+    this.rig = new CameraRig(this.camera, (o, d, max) => {
+      ray.origin = { x: o.x, y: o.y, z: o.z };
+      ray.dir = { x: d.x, y: d.y, z: d.z };
+      const hit = this.world.castRay(ray, max, true, undefined, undefined, undefined, this.car.physics.body);
+      return hit ? hit.timeOfImpact : null;
+    }, this.renderer.domElement);
+
+    if (import.meta.env.DEV) {
+      const { DebugPanel } = await import('../ui/DebugPanel.ts');
+      const panel = new DebugPanel(this.carCfg, () => this.car.physics.applyConfig());
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'F1') {
+          e.preventDefault();
+          panel.toggle();
+        }
+      });
+    }
+
+    this.world.step(); // initialise scene queries
     this.renderer.compile(this.scene, this.camera);
     this.renderer.domElement.focus();
     this.exposeDebugHandle();
@@ -78,6 +128,14 @@ export class Game {
     this.camera.updateProjectionMatrix();
   };
 
+  private resetCar() {
+    const t = this.car.physics.body.translation();
+    const pose = this.track.layout.resetPose(t.x, t.z);
+    this.car.reset(pose.pos, pose.yaw);
+    this.rig.snap();
+    this.showToast('Car reset to track');
+  }
+
   private readInput(dt: number) {
     const k = this.keys;
     const approach = (cur: number, target: number, up: number, down: number) =>
@@ -87,7 +145,8 @@ export class Game {
     this.input.steer = (k.isDown('left') ? 1 : 0) - (k.isDown('right') ? 1 : 0);
     this.input.handbrake = k.isDown('handbrake');
     for (const { action, shift } of k.takePresses()) {
-      if (action === 'reset') this.car.reset();
+      if (action === 'reset') this.resetCar();
+      else if (action === 'camera') this.showToast(CAMERA_LABELS[this.rig.next()]);
       else if (action === 'headlights') this.lights.head = shift ? (this.lights.head === 2 ? 1 : 2) : this.lights.head ? 0 : 1;
       else if (action === 'indicatorLeft') this.indicator = this.indicator === 'left' ? 'off' : 'left';
       else if (action === 'indicatorRight') this.indicator = this.indicator === 'right' ? 'off' : 'right';
@@ -112,19 +171,39 @@ export class Game {
     this.last = now;
     this.readInput(dt);
     this.acc += dt;
+    const p = this.car.physics;
     while (this.acc >= STEP) {
       this.car.fixedStep(STEP, this.input);
-      this.world.step();
+      this.world.step(this.events);
+      this.events.drainContactForceEvents((e) => {
+        if (p.colliderHandles.has(e.collider1()) || p.colliderHandles.has(e.collider2())) {
+          p.reportContactForce(e.totalForceMagnitude(), STEP);
+        }
+      });
       this.car.capture();
       this.acc -= STEP;
     }
     this.car.render(this.acc / STEP);
     this.updateLights(dt);
-    this.chase.update(dt, this.car.renderPos, this.car.renderQuat, this.car.physics.speed);
+
+    // camera shake: rough ground scales with speed, crashes spike it
+    const roughShake = p.roughness * Math.min(1, Math.abs(p.speed) / 25) * 0.55;
+    this.shake = Math.max(this.shake * Math.exp(-dt * 6), roughShake, p.crash);
+    this.rig.shake = this.shake;
+    this.rig.update(dt, {
+      pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
+      cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
+    });
     this.lighting.follow(this.car.renderPos);
+    this.crashFlash.style.opacity = String(Math.min(1, p.crash * 1.2));
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) this.toast.style.opacity = '0';
+    }
     this.renderer.render(this.scene, this.camera);
     const info = this.renderer.info.render;
-    this.hud.update(dt, this.car.physics, `${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`);
+    const surface = p.offroadWheels >= 2 ? '<span style="color:#e3b341">OFF-ROAD</span>' : 'road';
+    this.hud.update(dt, p, `${surface} · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris`);
   };
 
   /** Read-only state for automated tests (Playwright). */
@@ -134,9 +213,32 @@ export class Game {
       state: () => {
         const p = this.car.physics;
         const t = p.body.translation();
-        return { speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, pos: [t.x, t.y, t.z], steer: p.steerAngle, lights: { ...this.lights } };
+        return {
+          speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, pos: [t.x, t.y, t.z], steer: p.steerAngle,
+          lights: { ...this.lights }, camera: this.rig.mode, offroad: p.offroadWheels, crash: p.crash,
+          camPos: this.camera.position.toArray(),
+        };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
+      /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
+      teleport: (x: number, z: number, yaw: number) => {
+        this.car.reset(new THREE.Vector3(x, 0.6, z), yaw);
+        this.rig.snap();
+      },
+      /** test helper: put the car on the road aimed at a guardrail ~35 m ahead at ~25 degrees */
+      aimAtRail: () => {
+        const L = this.track.layout;
+        const rail = L.rails[0];
+        const t = (rail.from + rail.to) / 2;
+        const p = L.curve.getPointAt(t);
+        const tan = L.curve.getTangentAt(t);
+        const left = new THREE.Vector3(tan.z, 0, -tan.x).normalize();
+        const target = p.clone().addScaledVector(left, rail.side * 9);
+        const start = p.clone().addScaledVector(tan, -30).addScaledVector(left, -rail.side * 3);
+        const dir = target.clone().sub(start);
+        this.car.reset(new THREE.Vector3(start.x, 0.6, start.z), Math.atan2(dir.x, dir.z));
+        this.rig.snap();
+      },
     };
   }
 }

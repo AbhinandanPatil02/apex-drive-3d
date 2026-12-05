@@ -1,13 +1,13 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M1 done** (~13% of total work). Estimate remaining: ~32–45 working hours across M2–M9.
+Overall: **M0–M2 done** (~22% of total work). Estimate remaining: ~29–41 working hours across M3–M9.
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
 | M0 | Machine check & setup | ✅ Done 2026-12-05 | — |
 | M1 | First drivable slice (sports car GLB, test track, Three.js scene, Rapier vehicle, keyboard) | ✅ Done 2026-12-05 | — |
-| M2 | Physics tuning & 4 cameras | ⏳ Next | 3–5 h |
-| M3 | Full environment + supercar + sedan | ⬜ | 8–12 h |
+| M2 | Physics realism (off-road, crashes, cornering scrub) & 4 cameras | ✅ Done 2026-12-05 | — |
+| M3 | Full environment + supercar + sedan | ⏳ Next | 8–12 h |
 | M4 | Lights, HUD, settings, audio | ⬜ | 4–6 h |
 | M5 | Main menu, car select, Free Drive | ⬜ | 2–3 h |
 | M6 | Multiplayer (Worker + Durable Object) | ⬜ | 5–8 h |
@@ -71,6 +71,43 @@ Only C: write: `C:\Users\HP\.npmrc` (23 bytes, holds the npm cache setting).
 - Test track is flat with box obstacles → real circuit, terrain, hill section in M3.
 - Only the chase camera; HUD is a dev readout → M2 cameras, M4 HUD. No real headlight SpotLights yet → M4.
 - Textures are JPG (~17 MB) → KTX2 in M8.
+
+## M2 — Physics realism & cameras ✅
+Scope included the user's requests: bumpy off-road, crashing into guardrails, speed loss when steering.
+
+**Done**
+- **Surfaces**: per-wheel surface lookup (`trackLayout.surfaceAt`). Grass = 62% grip, rolling resistance 0.12 (vs 0.013
+  asphalt). HUD shows OFF-ROAD.
+- **Bumpy off-road**: real Rapier heightfield (600×800 m, 1 m cells) — flat road + 1 m shoulder, then uneven grass
+  (bumps up to ~13 cm, 1–6 m wavelengths). Visual ground mesh follows the same height function (3 m cells).
+  Suspension genuinely rides the bumps; camera shake scales with roughness × speed.
+- **Guardrails**: steel W-beam rails on posts (instanced) on 5 corner sections, matching box colliders (low friction).
+  Car colliders are rounded boxes so the car scrapes along rails instead of snagging.
+- **Crashes**: contact-force events → impact Δv; crumple model removes up to 40% speed and adds a yaw jolt on hard hits;
+  red vignette + camera shake; crash level exposed for audio in M4.
+- **Cornering scrub**: drag from lateral acceleration (tyre slip angle) + steered-wheel drag → steering bleeds speed.
+- **Steering lock vs speed** now realistic (~23° at 18 km/h, ~7° at 80 km/h, ~3° at 150 km/h).
+- **Cameras** (C cycles, toast shows name): Chase far, Chase close, Hood, Cockpit. Damped follow with lagging heading,
+  speed-based FOV/pull-back, raycast camera collision (never behind rails/ground), smooth 0.45 s blends between modes,
+  mouse/touch drag orbit with spring-back, head-look in hood/cockpit. Settings hooks for distance/height/sensitivity.
+- **Reset (R)**: puts the car on the nearest road point facing the track direction.
+- **F1 debug panel** (dev builds only): 22 live physics sliders (grip, scrub, springs, dampers, anti-roll, brakes,
+  steering, aero, final drive, mass) + "copy JSON".
+
+**Tested**
+- `npm run build` clean. `npm run test:physics` — **20/20 pass**, incl.: steering coast from 80 km/h loses 29 km/h vs
+  11 km/h straight; grass vertical-velocity rms 0.114 vs 0.001 m/s; grass coast loses 28 vs 14 km/h; head-on rail at
+  80 km/h stops with no tunnelling; 15° rail hit at 100 km/h → 68 km/h and upright; braking 100–0 = 36.9 m.
+- Playwright (4 tests, real GPU, console clean): 4 camera modes cycle; mouse orbit moves camera and springs back;
+  F1 panel opens/edits/closes; off-road detected and slower; driving into a guardrail registers a crash (79 → 46 km/h
+  at impact); R returns to the road. Screenshots in `docs/screenshots/m2-*.png`.
+
+**Known issues / simplified**
+- Grass texture tiling is visible from a distance → terrain material with macro variation in M3.
+- Bumpy ground mesh is ~107k triangles (total ~210k on screen) → fine for Medium/High; LOD'd terrain chunks in M3/M8
+  to meet the Low budget (200k).
+- Cockpit: low coupé roofline fills the top of the view; headliner is very dark → lighten in the M3 car polish.
+- Camera settings (distance/height/sensitivity) exist in code; the settings UI comes in M4.
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
