@@ -61,16 +61,18 @@ test('Convertible roof opens/closes with B, paint renders, audio runs while driv
   await page.keyboard.down('KeyS');
   let decel = 0;
   let scrub = 0;
+  let lvl = 0;
   for (let i = 0; i < 5; i++) {
     await page.waitForTimeout(150);
     const b = await state(page);
     decel = Math.max(decel, b.decel);
     scrub = Math.max(scrub, b.brakeFx);
+    lvl = Math.max(lvl, b.audioLevel);
     if (i === 1) await page.screenshot({ path: shot('roof-05-braking.png') });
   }
-  console.log('brake from', before.speedKmh.toFixed(0), 'km/h: decel', decel.toFixed(1), 'scrub', scrub.toFixed(3));
+  console.log('brake from', before.speedKmh.toFixed(0), 'km/h: decel', decel.toFixed(1), 'scrub', scrub.toFixed(3), 'level', lvl.toFixed(3), 'cruise level', before.audioLevel.toFixed(3));
   expect(decel).toBeGreaterThan(5);
-  expect(scrub).toBeGreaterThan(0.4); // tyre screech on a hard stop from speed
+  expect(scrub).toBeGreaterThan(0.3); // tyre skid on a hard stop from speed
   await page.waitForFunction(() => (window as unknown as { __apex: { state: () => S } }).__apex.state().gear < 0 || (window as unknown as { __apex: { state: () => S } }).__apex.state().speedKmh < 3, null, { timeout: 10_000 });
   await page.keyboard.up('KeyS');
   expect(problems, problems.join('\n')).toEqual([]);

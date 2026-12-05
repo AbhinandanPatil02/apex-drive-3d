@@ -7,9 +7,9 @@ import { ENGINE_WORKLET } from './engineWorklet.ts';
  *    exhaust banks (stereo), with a sub-bass layer; then a bass shelf and a throttle-opened low-pass. Rev limiter stutter.
  *  - lift-off crackle: pops/bangs when the throttle snaps shut at high RPM
  *  - nitro: rushing hiss while boosting; roof motor whirr
- *  - tyres: band-passed noise squeal tied to slip
- *  - brakes: tyre SCREECH on hard stops from speed (tonal rubber squeal, pitch falling with speed, random
- *    wobble), tyre scrub body, pad hiss, exhaust bark on braking downshifts, low-speed pad squeal, settle thump
+ *  - tyres: rolling road roar with speed; rubber squeal (noise in narrow inharmonic resonances with
+ *    stick-slip flutter) when sliding in corners or skidding under hard braking
+ *  - brakes: tyre skid + low scrub rumble, exhaust bark on braking downshifts, settle thump at the stop
  *  - reverse: reverse-gear whine
  *  - wind: low rumble rising with speed²
  *  - crash thud tied to impact strength, gear-shift blip, indicator tick
@@ -36,12 +36,11 @@ export class CarAudio {
   private master!: GainNode;
   private noise!: AudioBuffer;
   private engine: { node: AudioWorkletNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
-  private loops: Record<'nitro' | 'tyre' | 'wind' | 'scrub' | 'pad', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
-  private squeal?: { osc: OscillatorNode; gain: GainNode };
+  private loops: Record<'nitro' | 'roar' | 'wind' | 'scrub', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
   private brakeFrom = 0; // speed when the current stop began
-  private screech?: { oscs: OscillatorNode[]; band: BiquadFilterNode; gain: GainNode; wob: number };
+  /** tyre voice: noise through narrow rubber resonances, stick-slip flutter, slow pitch drift */
+  private tyreVoice?: { bands: BiquadFilterNode[]; gain: GainNode; drift: number; level: number };
   private reverse?: { gain: GainNode; osc: OscillatorNode };
-  private screechT = 0;
   /** current brake-scrub level, for tests */
   brakeLevel = 0;
   private motor?: { gain: GainNode; osc: OscillatorNode };
@@ -91,55 +90,11 @@ export class CarAudio {
     void this.buildEngine();
     this.loops = {
       nitro: this.noiseLoop('bandpass', 2400, 0.7),
-      tyre: this.noiseLoop('bandpass', 1050, 7),
+      roar: this.noiseLoop('lowpass', 320, 0.7),
       wind: this.noiseLoop('lowpass', 420, 0.5),
-      scrub: this.noiseLoop('bandpass', 650, 1.8),
-      pad: this.noiseLoop('highpass', 2600, 0.7),
+      scrub: this.noiseLoop('bandpass', 560, 1.1),
     };
-    // pad squeal just before stopping: thin high tone with vibrato
-    const sq = ctx.createOscillator();
-    sq.type = 'triangle';
-    sq.frequency.value = 2900;
-    const vib = ctx.createOscillator();
-    vib.frequency.value = 7;
-    const vibAmt = ctx.createGain();
-    vibAmt.gain.value = 35;
-    vib.connect(vibAmt).connect(sq.frequency);
-    const sqGain = ctx.createGain();
-    sqGain.gain.value = 0;
-    sq.connect(sqGain).connect(this.master);
-    sq.start();
-    vib.start();
-    this.squeal = { osc: sq, gain: sqGain };
-
-    // tyre screech: two detuned saws + band-limited noise, band-passed around the squeal pitch
-    const band = ctx.createBiquadFilter();
-    band.type = 'bandpass';
-    band.Q.value = 2.2;
-    band.frequency.value = 1900;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 650;
-    const scrGain = ctx.createGain();
-    scrGain.gain.value = 0;
-    band.connect(hp).connect(scrGain).connect(this.master);
-    const scrOscs: OscillatorNode[] = [];
-    for (const [type, det, lvl] of [['sawtooth', -9, 0.5], ['sawtooth', 11, 0.4], ['square', 1200, 0.12]] as const) {
-      const o = ctx.createOscillator();
-      o.type = type;
-      o.frequency.value = 1050;
-      o.detune.value = det;
-      const g = ctx.createGain();
-      g.gain.value = lvl;
-      o.connect(g).connect(band);
-      o.start();
-      scrOscs.push(o);
-    }
-    const rub = this.noiseLoop('bandpass', 1100, 9); // rubber texture, routed into the screech band
-    rub.gain.disconnect();
-    rub.gain.connect(band);
-    rub.gain.gain.value = 0.9;
-    this.screech = { oscs: scrOscs, band, gain: scrGain, wob: 0 };
+    this.tyreVoice = this.buildTyre();
 
     // reverse gear whine (straight-cut reverse gears)
     const ro = ctx.createOscillator();
@@ -205,6 +160,57 @@ export class CarAudio {
     gain.gain.value = 0;
     node.connect(shelf).connect(body).connect(filter).connect(gain).connect(this.master);
     this.engine = { node, filter, gain };
+  }
+
+  /**
+   * Real tyre squeal is not a tone: it is rubber stick-slip, i.e. noise ringing in a few narrow, inharmonic
+   * resonances (~1-3 kHz) whose loudness flutters tens of times a second. Built from one noise source into
+   * three high-Q band-passes + a broad rubber hiss, then an amplitude-flutter stage driven by low-passed noise.
+   */
+  private buildTyre() {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    src.start();
+    const sum = ctx.createGain();
+    const bands: BiquadFilterNode[] = [];
+    // [freq ratio, Q, level]; narrow bands pass little noise energy, hence the make-up gain
+    for (const [, q, lvl] of [[1, 16, 7.5], [1.57, 12, 4.2], [2.31, 9, 2.2]] as const) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = q;
+      f.frequency.value = 1100;
+      const g = ctx.createGain();
+      g.gain.value = lvl;
+      src.connect(f).connect(g).connect(sum);
+      bands.push(f);
+    }
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'bandpass';
+    hiss.frequency.value = 2600;
+    hiss.Q.value = 0.8;
+    const hg = ctx.createGain();
+    hg.gain.value = 0.35;
+    src.connect(hiss).connect(hg).connect(sum);
+    // stick-slip flutter: amplitude wobbles with band-limited noise (~8-30 Hz)
+    const flutter = ctx.createGain();
+    flutter.gain.value = 0.6;
+    const am = ctx.createBufferSource();
+    am.buffer = this.noise;
+    am.loop = true;
+    am.playbackRate.value = 0.37;
+    const amLp = ctx.createBiquadFilter();
+    amLp.type = 'lowpass';
+    amLp.frequency.value = 26;
+    const amDepth = ctx.createGain();
+    amDepth.gain.value = 11; // low-passed noise is tiny (~0.03 rms): scale to roughly ±0.35 flutter
+    am.connect(amLp).connect(amDepth).connect(flutter.gain);
+    am.start();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    sum.connect(flutter).connect(gain).connect(this.master);
+    return { bands, gain, drift: 0, level: 0 };
   }
 
   private noiseLoop(type: BiquadFilterType, freq: number, q: number) {
@@ -309,10 +315,11 @@ export class CarAudio {
     this.loops.nitro.gain.gain.setTargetAtTime(f.boosting ? 0.32 : 0, t, f.boosting ? 0.05 : 0.18);
     if (f.boosting && !this.prev.boosting) this.burst({ freq: 1500, q: 0.6, level: 0.5, decay: 0.35 }); // whoosh
 
-    // tyres: squeal needs slip and some speed
-    const squeal = Math.max(0, f.slip - 0.12) * Math.min(1, speedAbs / 8);
-    this.loops.tyre.gain.gain.setTargetAtTime(Math.min(0.4, squeal * 0.55), t, 0.06);
-    this.loops.tyre.filter.frequency.setTargetAtTime(900 + squeal * 500, t, 0.1);
+    // tyres: rolling road roar always (grows with speed), squeal only when the rubber slides
+    const roll = Math.min(1, speedAbs / 45);
+    this.loops.roar.gain.gain.setTargetAtTime(speedAbs > 0.5 ? 0.05 + roll * 0.16 : 0, t, 0.2);
+    this.loops.roar.filter.frequency.setTargetAtTime(160 + roll * 380, t, 0.2);
+    const corner = Math.min(1, Math.max(0, (f.slip - 0.14) * 1.6)) * Math.min(1, speedAbs / 7);
 
     // wind
     const w = Math.min(1, (speedAbs / 70) ** 2);
@@ -330,26 +337,24 @@ export class CarAudio {
     // brakes
     const braking = f.braking && f.brakeInput > 0.05;
     const dec = Math.min(1.3, f.decel / 10);
-    let scrub = braking ? Math.min(0.75, dec ** 1.2 * 0.75) * Math.min(1, speedAbs / 4) : 0;
-    // screech: hard braking from speed -> "eeeeee", pitch sliding down as the car slows, wobbling like rubber
-    const hard = Math.min(1, Math.max(0, (f.decel - 3.5) / 4.5));
+    let scrub = braking ? Math.min(0.45, dec ** 1.3 * 0.45) * Math.min(1, speedAbs / 5) : 0;
+    // skid: hard braking from speed slides the tyres -> same rubber voice as cornering
+    const hard = Math.min(1, Math.max(0, (f.decel - 4) / 4.5));
     const fast = Math.min(1, Math.max(0, (speedAbs - 2) / 10));
-    const scr = braking ? hard * fast : 0;
-    const sc = this.screech!;
-    sc.wob += (Math.random() - 0.5) * dt * 900 - sc.wob * dt * 6; // random-walk pitch wobble
-    const pitch = 820 + Math.min(speedAbs, 45) * 11 + sc.wob;
-    for (const o of sc.oscs) o.frequency.setTargetAtTime(pitch, t, 0.03);
-    sc.band.frequency.setTargetAtTime(pitch * 1.8, t, 0.05);
-    this.screechT += dt;
-    sc.gain.gain.setTargetAtTime(scr * (0.55 + 0.1 * Math.sin(this.screechT * 23)), t, scr > (this.brakeLevel || 0) ? 0.03 : 0.12);
-    scrub *= 0.7 + 0.3 * (1 - scr); // the scrub body sits under the screech
-    this.brakeLevel = Math.max(scrub, scr * 0.5);
-    this.loops.scrub.gain.gain.setTargetAtTime(scrub, t, 0.012);
-    this.loops.scrub.filter.frequency.setTargetAtTime(520 + Math.min(speedAbs, 40) * 9, t, 0.05);
-    this.loops.pad.gain.gain.setTargetAtTime(braking ? f.brakeInput * Math.min(1, speedAbs / 12) * 0.07 : 0, t, 0.05);
-    const padSqueal = braking && speedAbs > 0.3 && speedAbs < 3.5 ? 0.03 * (1 - speedAbs / 3.5) + 0.008 : 0;
-    this.squeal!.gain.gain.setTargetAtTime(padSqueal, t, 0.08);
-    this.squeal!.osc.frequency.setTargetAtTime(2750 + speedAbs * 60, t, 0.1);
+    const skid = braking ? hard * fast : 0;
+    const tv = this.tyreVoice!;
+    const sk = Math.max(corner, skid);
+    tv.drift += (Math.random() - 0.5) * dt * 700 - tv.drift * dt * 3; // slow wandering pitch
+    // pitch: a little higher with speed and load, sagging as the car slows
+    const base = 980 + Math.min(speedAbs, 40) * 7 + sk * 120 + tv.drift;
+    const ratios = [1, 1.57, 2.31];
+    tv.bands.forEach((b, i) => b.frequency.setTargetAtTime(base * ratios[i], t, 0.06));
+    tv.gain.gain.setTargetAtTime(Math.min(0.8, sk ** 1.1 * (skid > corner ? 0.8 : 0.55)), t, sk > tv.level ? 0.04 : 0.09);
+    tv.level = sk;
+    scrub *= 0.75 + 0.25 * (1 - skid); // the scrub rumble sits under the skid
+    this.brakeLevel = Math.max(scrub, skid * 0.5);
+    this.loops.scrub.gain.gain.setTargetAtTime(scrub, t, 0.03);
+    this.loops.scrub.filter.frequency.setTargetAtTime(380 + Math.min(speedAbs, 40) * 7, t, 0.05);
     // stop: suspension settles with a soft thump + creak once the car halts from a real stop
     if (braking && speedAbs > 0.5) this.brakeFrom = Math.max(this.brakeFrom, speedAbs);
     if (speedAbs < 0.25 && this.brakeFrom > 4) {
