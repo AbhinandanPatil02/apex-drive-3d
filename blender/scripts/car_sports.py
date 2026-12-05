@@ -56,20 +56,20 @@ SPEC = dict(
     lights=dict(
         head=(0.40, 0.78, 0.428, 0.422, 0.447, 0.490, 0.04),      # crisp wedge: straight edges, sharp thin inner end, taller outer end
         ind_f=(0.60, 0.80, 0.352, 0.368, 0.364, 0.38, 0.1),
-        # slim angular tail lamps at the upper corners, sloping down and out, each in a dark housing
-        tail=[(0.30, 0.56, 0.800, 0.790, 0.818, 0.806, 0.0),
-              (0.56, 0.79, 0.790, 0.772, 0.806, 0.786, 0.0)],
+        # tail lamps: slim at the inner end, growing into a tall block at the outer corner (wedge), dark housing
+        tail=[(0.30, 0.56, 0.798, 0.764, 0.818, 0.814, 0.0),
+              (0.56, 0.79, 0.764, 0.716, 0.814, 0.800, 0.0)],
         brake=(-0.16, 0.16, 0.812, 0.812, 0.822, 0.822, 0.0),   # slim high centre brake light
-        ind_r=(0.62, 0.78, 0.766, 0.752, 0.778, 0.764, 0.0),
-        bezel=[(0.29, 0.56, 0.784, 0.772, 0.826, 0.814, 0.0),
-               (0.56, 0.80, 0.772, 0.744, 0.814, 0.794, 0.0)],
+        ind_r=(0.62, 0.78, 0.726, 0.690, 0.746, 0.708, 0.0),    # amber strip under the tall outer end
+        bezel=[(0.29, 0.56, 0.788, 0.752, 0.826, 0.822, 0.0),
+               (0.56, 0.80, 0.752, 0.680, 0.822, 0.808, 0.0)],
         reverse=(0.34, 0.48, 0.44, 0.44, 0.465, 0.465, 0.2),
     ),
     # big central intake + two corner vents
     grille=[(-0.50, 0.50, 0.17, 0.17, 0.33, 0.33, 0.25), (0.58, 0.76, 0.19, 0.17, 0.32, 0.30, 0.3),
             (-0.58, -0.76, 0.19, 0.17, 0.32, 0.30, 0.3)],
     # rear: big dark vent openings under each lamp + a wide black diffuser band across the bottom
-    diffuser=[(0.30, 0.76, 0.62, 0.60, 0.735, 0.715, 0.06), (-0.30, -0.76, 0.62, 0.60, 0.735, 0.715, 0.06),
+    diffuser=[(0.30, 0.74, 0.58, 0.56, 0.69, 0.665, 0.06), (-0.30, -0.74, 0.58, 0.56, 0.69, 0.665, 0.06),
               (-0.66, 0.66, 0.385, 0.385, 0.53, 0.53, 0.04)],
     diffuser_fins=(7, 0.54, 0.30, 0.47, 0.42),       # vertical strakes under the tail
     splitter=(1.50, 0.30, 0.15),                     # width, depth, height
