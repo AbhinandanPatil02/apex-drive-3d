@@ -143,7 +143,8 @@ def make_materials(spec):
                 coat=spec.get("paint_coat", 1.0), coat_rough=0.03, pearl=spec.get("pearl"),
                 pearl_weight=spec.get("pearl_weight", 0.8)),
         vent=P("MAT_VentDark", (0.0015, 0.0015, 0.0015), rough=0.95),
-        louvre=P("MAT_Louvre", (0.02, 0.02, 0.022), metallic=0.2, rough=0.55),
+        louvre=P("MAT_Louvre", (0.012, 0.012, 0.013), rough=0.62),
+        lip=P("MAT_VentLip", (0.014, 0.014, 0.015), rough=0.42),
         carbon=P("MAT_Carbon", (0.012, 0.012, 0.013), metallic=0.3, rough=0.35, coat=0.6),
         softtop=P("MAT_SoftTop", (0.018, 0.018, 0.02), rough=0.92),
         hood_inner=P("MAT_HoodInner", (0.11, 0.11, 0.115), metallic=0.3, rough=0.6),
@@ -584,30 +585,135 @@ def patch(name, spec, body, parts, mat, col, sign, axis="Y", offset=0.004):
     return ob
 
 
+def _boundary_loop(bm):
+    """Ordered boundary vertex loop of an open patch (one hole-free region)."""
+    edges = [e for e in bm.edges if len(e.link_faces) == 1]
+    if not edges:
+        return []
+    nxt = {}
+    for e in edges:
+        a, b = e.verts
+        nxt.setdefault(a, []).append(b)
+        nxt.setdefault(b, []).append(a)
+    start = edges[0].verts[0]
+    loop, prev, cur = [start], None, start
+    while True:
+        cand = [v for v in nxt[cur] if v is not prev]
+        if not cand or cand[0] is start:
+            break
+        prev, cur = cur, cand[0]
+        loop.append(cur)
+        if len(loop) > len(edges) + 2:
+            break
+    return loop
+
+
+def _vent_lip(name, opening, mat, col, lip_h, lip_w):
+    """Raised surround around a projected vent opening: a sloped outer face rising from the body to a crisp
+    edge, then an inner wall dropping into the dark pit (so the vent reads as a real recessed opening)."""
+    src = bmesh.new()
+    src.from_mesh(opening.data)
+    src.normal_update()
+    loop = _boundary_loop(src)
+    if len(loop) < 4:
+        src.free()
+        return None
+    cen = sum((v.co for v in loop), Vector()) / len(loop)
+    nrm = sum((v.normal for v in loop), Vector()).normalized()
+    bm = bmesh.new()
+    rings = []
+    for v in loop:
+        n = v.normal.normalized()
+        o = (v.co - cen)
+        o = (o - n * o.dot(n))
+        o = o.normalized() if o.length > 1e-6 else Vector((1, 0, 0))
+        rings.append((bm.verts.new(v.co + o * lip_w + n * 0.001),        # outer foot on the body
+                      bm.verts.new(v.co + o * lip_w * 0.25 + n * lip_h),  # crisp top edge
+                      bm.verts.new(v.co - n * 0.012)))                    # wall foot, below the pit floor
+    k = len(rings)
+    for i in range(k):
+        a, b = rings[i], rings[(i + 1) % k]
+        for j in range(2):
+            try:
+                bm.faces.new((a[j], b[j], b[j + 1], a[j + 1]))
+            except ValueError:
+                pass
+    bm.normal_update()
+    # outward-facing: the sloped outer faces should point roughly along the surface normal
+    test = [f for f in bm.faces][0]
+    if test.normal.dot(nrm) < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    for f in bm.faces:
+        f.smooth = False
+    src.free()
+    return obj_from_bm(name, bm, [mat], col)
+
+
+def _vent_fins(name, strips_ob, mat, col, height, shear):
+    """Turn thin projected strips into standing blades: extrude along the surface normal, leaning by `shear`."""
+    bm = bmesh.new()
+    bm.from_mesh(strips_ob.data)
+    bm.normal_update()
+    nmap = {v.index: v.normal.copy() for v in bm.verts}
+    base = {v.index: v for v in bm.verts}
+    res = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])
+    new_verts = [g for g in res["geom"] if isinstance(g, bmesh.types.BMVert)]
+    for v in new_verts:
+        near = min(base.values(), key=lambda b: (b.co - v.co).length_squared)
+        n = nmap[near.index]
+        v.co += n * height + shear
+    bm.normal_update()
+    for f in bm.faces:
+        f.smooth = False
+    me = strips_ob.data
+    bm.to_mesh(me)
+    bm.free()
+    strips_ob.name = name
+    strips_ob.data.materials.clear()
+    strips_ob.data.materials.append(mat)
+    return strips_ob
+
+
 def build_vents(spec, M, body, col):
-    """Air vents: a deep-black opening with glossy louvre slats on top. spec["vents"] =
-    [(axis, mirror_x, (a0, a1, b0, b1), slats, round)]; a/b as in patch(); slats run along a."""
+    """Real 3D air vents: a dark pit, a raised carbon lip around it and angled louvre blades inside.
+    spec["vents"] = [dict(axis, mirror, a=(a0, a1), b=(bb0, bb1, bt0, bt1), fins, round, lip, lean)]
+      axis Z (top, a = x, b = y), X (sides, a = y, b = z), Y (front face, a = x, b = z). b may be skewed:
+      bottom edge bb0 -> bb1 and top edge bt0 -> bt1 along a. lean = blade tilt along +b (m)."""
     out = []
-    for n, (axis, mirror, (a0, a1, b0, b1), slats, q) in enumerate(spec.get("vents", [])):
-        sides = (1, -1) if mirror else (1,)
+    for n, v in enumerate(spec.get("vents", [])):
+        axis, (a0, a1) = v["axis"], v["a"]
+        bb0, bb1, bt0, bt1 = v["b"]
+        q, fins = v.get("round", 0.15), v.get("fins", 0)
+        lip_h, lip_w = v.get("lip", 0.018), v.get("lip_w", 0.014)
+        sides = (1, -1) if v.get("mirror") else (1,)
         for sx in sides:
-            if axis == "X":   # side vent: a = y, b = z, projected from the car's side sx
-                rect, sign = (a0, a1, b0, b0, b1, b1, q), sx
-            else:             # top vent: a = x, b = y (mirrored across the centreline)
-                rect, sign = (sx * a0, sx * a1, b0, b0, b1, b1, q), -1
+            if axis == "X":
+                rect, sign, ax0, ax1 = (a0, a1, bb0, bb1, bt0, bt1, q), sx, a0, a1
+            else:
+                ax0, ax1 = sx * a0, sx * a1
+                rect, sign = (ax0, ax1, bb0, bb1, bt0, bt1, q), -1
             tag = f"Vent{n}{'L' if sx > 0 else 'R'}"
-            out.append(patch(tag, spec, body, [rect], M["vent"], col, sign, axis=axis, offset=0.003))
-            strips = []
-            for k in range(slats):  # louvres: thin strips across the opening, standing slightly proud
-                c0 = lerp(b0, b1, (k + 0.3) / slats)
-                c1 = lerp(b0, b1, (k + 0.7) / slats)
-                strips.append((rect[0] + (rect[1] - rect[0]) * 0.04, rect[1] - (rect[1] - rect[0]) * 0.04,
-                               c0, c0, c1, c1, 0.05))
-            if strips:
-                out.append(patch(tag + "_Louvre", spec, body, strips, M["louvre"], col, sign, axis=axis,
-                                 offset=0.008))
+            opening = patch(tag, spec, body, [rect], M["vent"], col, sign, axis=axis, offset=0.002)
+            out.append(opening)
+            lip = _vent_lip(tag + "_Lip", opening, M["lip"], col, lip_h, lip_w)
+            if lip:
+                out.append(lip)
+            if fins:
+                strips = []
+                span = ax1 - ax0
+                m = abs(span) * max(0.05, q * 0.45)
+                d = 1 if span > 0 else -1
+                w = 0.004
+                for k in range(fins):
+                    f = (k + 0.5) / fins
+                    c0 = lerp(bb0, bt0, f)
+                    c1 = lerp(bb0 + (bb1 - bb0), bt0 + (bt1 - bt0), f)
+                    strips.append((ax0 + d * m, ax1 - d * m, c0, c1, c0 + w, c1 + w, 0.02))
+                st = patch(tag + "_Fins", spec, body, strips, M["louvre"], col, sign, axis=axis, offset=0.0)
+                bdir = {"Z": Vector((0, 1, 0)), "X": Vector((0, 0, 1)), "Y": Vector((0, 0, 1))}[axis]
+                out.append(_vent_fins(tag + "_Fins", st, M["louvre"], col, lip_h * 0.85, bdir * v.get("lean", 0.0)))
     if out:
-        common.step(f"{len(out)} vent / louvre patches")
+        common.step(f"{len(out)} vent parts (pits, lips, blades)")
     return out
 
 

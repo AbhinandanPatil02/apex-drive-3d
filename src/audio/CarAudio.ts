@@ -10,7 +10,6 @@ import { ENGINE_WORKLET } from './engineWorklet.ts';
  *  - tyres: rolling road roar with speed; rubber squeal (noise in narrow inharmonic resonances with
  *    stick-slip flutter) when sliding in corners or skidding under hard braking
  *  - brakes: tyre skid + low scrub rumble, exhaust bark on braking downshifts, settle thump at the stop
- *  - reverse: reverse-gear whine
  *  - wind: low rumble rising with speed²
  *  - crash thud tied to impact strength, gear-shift blip, indicator tick
  * Browsers only allow audio after a user gesture, so the context starts on the first key/pointer press.
@@ -36,11 +35,12 @@ export class CarAudio {
   private master!: GainNode;
   private noise!: AudioBuffer;
   private engine: { node: AudioWorkletNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
-  private loops: Record<'nitro' | 'roar' | 'wind' | 'scrub', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
+  private loops: Record<'nitro' | 'roar' | 'wind' | 'scrub' | 'groan', { gain: GainNode; filter: BiquadFilterNode }> | null = null;
   private brakeFrom = 0; // speed when the current stop began
+  private skidOn = false;
+  private absT = 0;
   /** tyre voice: noise through narrow rubber resonances, stick-slip flutter, slow pitch drift */
   private tyreVoice?: { bands: BiquadFilterNode[]; gain: GainNode; drift: number; level: number };
-  private reverse?: { gain: GainNode; osc: OscillatorNode };
   /** current brake-scrub level, for tests */
   brakeLevel = 0;
   private motor?: { gain: GainNode; osc: OscillatorNode };
@@ -93,17 +93,10 @@ export class CarAudio {
       roar: this.noiseLoop('lowpass', 320, 0.7),
       wind: this.noiseLoop('lowpass', 420, 0.5),
       scrub: this.noiseLoop('bandpass', 560, 1.1),
+      groan: this.noiseLoop('bandpass', 430, 2.6),
     };
     this.tyreVoice = this.buildTyre();
 
-    // reverse gear whine (straight-cut reverse gears)
-    const ro = ctx.createOscillator();
-    ro.type = 'triangle';
-    const rg = ctx.createGain();
-    rg.gain.value = 0;
-    ro.connect(rg).connect(this.master);
-    ro.start();
-    this.reverse = { gain: rg, osc: ro };
     // electric roof motor: low buzzy whirr
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
@@ -306,11 +299,6 @@ export class CarAudio {
       this.popTimer = Math.max(this.popTimer, 0.45);
     }
 
-    // reverse-gear whine
-    const reversing = f.gear < 0;
-    this.reverse!.gain.gain.setTargetAtTime(reversing ? Math.min(0.05, speedAbs * 0.012) : 0, t, 0.1);
-    this.reverse!.osc.frequency.setTargetAtTime(180 + speedAbs * 95, t, 0.05);
-
     // nitro
     this.loops.nitro.gain.gain.setTargetAtTime(f.boosting ? 0.32 : 0, t, f.boosting ? 0.05 : 0.18);
     if (f.boosting && !this.prev.boosting) this.burst({ freq: 1500, q: 0.6, level: 0.5, decay: 0.35 }); // whoosh
@@ -339,18 +327,33 @@ export class CarAudio {
     const dec = Math.min(1.3, f.decel / 10);
     let scrub = braking ? Math.min(0.45, dec ** 1.3 * 0.45) * Math.min(1, speedAbs / 5) : 0;
     // skid: hard braking from speed slides the tyres -> same rubber voice as cornering
-    const hard = Math.min(1, Math.max(0, (f.decel - 4) / 4.5));
-    const fast = Math.min(1, Math.max(0, (speedAbs - 2) / 10));
+    const hard = Math.min(1, Math.max(0, (f.decel - 3.5) / 4));
+    const fast = Math.min(1, Math.max(0, (speedAbs - 2) / 9));
     const skid = braking ? hard * fast : 0;
+    // bite: sharp rubber chirp the moment a hard stop starts; final chirp as the tyres grip again at the halt
+    if (skid > 0.35 && !this.skidOn) {
+      this.skidOn = true;
+      this.burst({ freq: 1500, q: 5, level: 0.45, decay: 0.16 });
+      this.burst({ freq: 380, q: 1.5, type: 'lowpass', level: 0.35, decay: 0.12, tone: 90 }); // nose-dive thunk
+    } else if (this.skidOn && (!braking || speedAbs < 1.5)) {
+      this.skidOn = false;
+      if (braking && speedAbs < 1.5) this.burst({ freq: 1250, q: 6, level: 0.3, decay: 0.12 });
+    }
     const tv = this.tyreVoice!;
     const sk = Math.max(corner, skid);
     tv.drift += (Math.random() - 0.5) * dt * 700 - tv.drift * dt * 3; // slow wandering pitch
-    // pitch: a little higher with speed and load, sagging as the car slows
-    const base = 980 + Math.min(speedAbs, 40) * 7 + sk * 120 + tv.drift;
+    // pitch: high at speed, falling clearly as the car slows
+    const base = 720 + Math.min(speedAbs, 40) * 12 + sk * 90 + tv.drift;
     const ratios = [1, 1.57, 2.31];
-    tv.bands.forEach((b, i) => b.frequency.setTargetAtTime(base * ratios[i], t, 0.06));
-    tv.gain.gain.setTargetAtTime(Math.min(0.8, sk ** 1.1 * (skid > corner ? 0.8 : 0.55)), t, sk > tv.level ? 0.04 : 0.09);
+    tv.bands.forEach((b, i) => b.frequency.setTargetAtTime(base * ratios[i], t, 0.05));
+    // ABS: a light ~13 Hz ripple on the skid (real hard stops pulse rather than drone)
+    this.absT += dt;
+    const abs = skid > corner ? 0.78 + 0.22 * Math.sin(this.absT * 2 * Math.PI * 13) : 1;
+    tv.gain.gain.setTargetAtTime(Math.min(0.85, sk ** 1.1 * (skid > corner ? 0.85 : 0.55)) * abs, t, sk > tv.level ? 0.03 : 0.09);
     tv.level = sk;
+    // body: rough low "rrraah" of the tread dragging on tarmac, pitch following speed
+    this.loops.groan.gain.gain.setTargetAtTime(skid * 0.55 * abs, t, 0.04);
+    this.loops.groan.filter.frequency.setTargetAtTime(300 + Math.min(speedAbs, 40) * 6, t, 0.05);
     scrub *= 0.75 + 0.25 * (1 - skid); // the scrub rumble sits under the skid
     this.brakeLevel = Math.max(scrub, skid * 0.5);
     this.loops.scrub.gain.gain.setTargetAtTime(scrub, t, 0.03);
