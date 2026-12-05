@@ -19,6 +19,8 @@ export interface LobbyResult {
 export interface LobbyOptions {
   /** prefill the Join code (e.g. from a ?room=CODE link) */
   code?: string;
+  /** with `code`: connect straight away with the saved nickname / car (back from results, or a reload) */
+  rejoin?: boolean;
   carId?: string;
   paint?: PaintSpec;
 }
@@ -133,6 +135,24 @@ class LobbyScreen {
     container.appendChild(this.root);
     addEventListener('keydown', this.onKey);
     this.showHome();
+    if (opts.rejoin) void this.autoJoin();
+  }
+
+  /** rejoin the room in opts.code without clicks; on failure stay on the home view with the code prefilled */
+  private async autoJoin() {
+    const code = normalizeCode(this.opts.code ?? '');
+    const name = cleanNickname(localStorage.getItem(NAME_KEY));
+    if (!isValidCode(code) || !name) return; // nothing to rejoin with: the normal Join form is already showing
+    this.root.dataset.view = 'rejoining';
+    this.busy = true;
+    for (const b of this.root.querySelectorAll('button')) b.disabled = true;
+    this.setError(`Rejoining room ${code}…`);
+    try {
+      await this.enter(code, name);
+    } catch (e) {
+      this.busy = false;
+      this.showHome(e instanceof Error ? e.message : String(e));
+    }
   }
 
   private initialPick(): LobbyPick {

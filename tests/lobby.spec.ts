@@ -67,6 +67,15 @@ test('lobby: validation, create, join by link, ready, laps, start resolves both;
   await expect(a.getByRole('button', { name: 'Start race' })).toBeEnabled();
   await a.screenshot({ path: shot('lobby-room.png') });
 
+  // B reloads with ?rejoin=1: straight back into the room, same slot (session token), still ready-able
+  const bId = await b.locator('.lb li.me').getAttribute('data-player');
+  await b.goto(`/dev/lobby.html?room=${code}&rejoin=1`);
+  await expect(b.locator('[data-screen=lobby][data-view=room]')).toBeVisible({ timeout: 15_000 });
+  await expect(b.locator('.lb li.me')).toHaveAttribute('data-player', bId!);
+  await expect(a.locator('.lb li')).toHaveCount(2);
+  if (!(await b.getByRole('button', { name: 'Ready ✓' }).isVisible())) await b.getByRole('button', { name: 'Ready' }).click();
+  await expect(a.getByRole('button', { name: 'Start race' })).toBeEnabled({ timeout: 10_000 });
+
   // a third player cannot join a race in progress
   await a.getByRole('button', { name: 'Start race' }).click();
   for (const p of [a, b]) await p.waitForFunction(() => document.body.dataset.done === '1', null, { timeout: 15_000 });
