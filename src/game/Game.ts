@@ -615,7 +615,7 @@ export class Game {
       this.acc -= STEP;
     }
     this.car.render(this.acc / STEP);
-    this.cine?.render(this.acc / STEP);
+    this.cine?.render(this.acc / STEP, dt);
     if (this.net) {
       this.sendAcc += dt;
       if (this.sendAcc >= 1 / STATE_HZ) {
@@ -727,6 +727,8 @@ export class Game {
   private exposeDebugHandle() {
     (window as unknown as { __apex: unknown }).__apex = {
       ready: true,
+      /** ?cine only: scripted promo frames (see Cine.ts) */
+      cine: this.cine?.api(),
       state: () => {
         const p = this.car.physics;
         const t = p.body.translation();
