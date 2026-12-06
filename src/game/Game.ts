@@ -13,6 +13,7 @@ import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { createWorld, type DriveWorld } from './worlds.ts';
 import { Traffic } from './Traffic.ts';
+import { People } from './People.ts';
 import { getCityPlan } from '../config/tracks.ts';
 import type { TrackId } from '../config/tracks.ts';
 import { Hud } from '../ui/Hud.ts';
@@ -41,6 +42,7 @@ export class Game {
   private car!: Car;
   private track!: DriveWorld;
   private traffic?: Traffic;
+  private people?: People;
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
@@ -332,10 +334,13 @@ export class Game {
       // city traffic: loops around the blocks; in races only the loops that never touch the circuit
       this.traffic = await Traffic.create(RAPIER, this.world, getCityPlan(), {
         race: !!this.net,
-        max: this.settings.quality === 'low' ? 24 : 40,
+        max: this.settings.quality === 'low' ? 20 : 40,
       });
       this.scene.add(this.traffic.group);
     }
+    // people: spectators, pedestrians, beachgoers (one instanced draw)
+    this.people = await People.create(layout, this.track.scenery, 'plan' in this.track ? this.track.plan : undefined, this.settings.quality);
+    this.scene.add(this.people.group);
     this.lighting.attachHeadlights(car.model.root);
     this.laps = new LapTracker(circuitGates(layout));
     this.lapPrev.copy(this.spawnPos);
@@ -545,6 +550,7 @@ export class Game {
       const clock = this.net ? this.net.serverNow() / 1000 : now / 1000;
       this.traffic.update(clock, dt, this.net ? null : this.car.renderPos);
     }
+    this.people?.update(this.net ? this.net.serverNow() / 1000 : now / 1000, dt, this.camera.position, this.car.renderPos);
     this.acc += dt;
     const p = this.car.physics;
     while (this.acc >= STEP) {
@@ -660,6 +666,7 @@ export class Game {
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       frames: () => this.frameCount,
       traffic: () => this.traffic?.snapshot() ?? [],
+      people: () => this.people?.snapshot() ?? null,
       gpu: () => ({ programs: this.renderer.info.programs?.length ?? 0, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, pixelRatio: this.renderer.getPixelRatio() }),
       scenery: () => this.track.view?.stats() ?? {},
       setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
