@@ -3,6 +3,7 @@
 import type { CityPlan } from './cityGen.ts';
 import type { Placement } from './scenery.ts';
 import { CITY_CURB } from './trackLayout.ts';
+import { cityProps } from './cityProps.ts';
 
 export interface BoxCollider {
   x: number;
@@ -103,6 +104,7 @@ export function cityScenery(plan: CityPlan): Placement[] {
       }
     }
   }
+  out.push(...cityProps(plan));
   return out;
 }
 
