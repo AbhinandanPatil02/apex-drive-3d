@@ -325,6 +325,18 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
 - Tests: city.spec, city-budget.spec, city-race.spec (2 browsers), mp-server-sanity map checks, checkpoints-sanity.
 - In progress (C1): Blender street-props kit (traffic lights, shelters, benches …) via `src/game/cityProps.ts`; deploy.
 
+## Beach map: Saltwind Bay (C2, 5acde1c)
+- Third map: car select / lobby **Map: Hills / City / Beach**, `?track=beach`. Same terrain + road pipeline as the
+  valley (`TestTrack` takes the map's WorldData), from `src/config/beach.json` with a coastline (`terrain.coast`).
+- 2.1 km circuit: seafront promenade straight beside the sand, climb over the north headland, inland back road,
+  south cove. Seafront village, street lights along the promenade.
+- `beach.ts`: sand on the terrain (dry, wet at the waterline), opaque sea (turquoise shallows to deep blue, animated
+  wave normals with sun glitter, surf rolling onto the beach, night tone), ~670 palms in two instanced LODs with
+  distance culling and trunk colliders; no pine forest on the coast. Off-road surfaces: sand (loose) and water (drag).
+- Multiplayer: 'beach' room map, server gates `shared/beachGates.json` (14). Worker must deploy before the site.
+- Budgets (beach-budget.spec): Low (night) 111 draws / 188k tris, Medium 171 / 372k, 60 fps.
+- Next (C1): Blender beach kit (huts, lifeguard towers, umbrellas, pier, lighthouse) via `src/game/beachProps.ts`.
+
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
 - Blender MCP not used (per brief); all assets are reproducible scripts.
