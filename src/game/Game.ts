@@ -21,6 +21,7 @@ import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
 import { SHADOW_MAP_SIZE, pixelRatioCap, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
+import { WorldAudio, type BirdInfo } from '../audio/WorldAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
 import type { NetClient } from '../net/NetClient.ts';
@@ -32,6 +33,8 @@ import {
 } from '../../shared/protocol.ts';
 
 const STEP = 1 / 60;
+
+const WA_DIR = new THREE.Vector3();
 
 export class Game {
   readonly renderer: THREE.WebGLRenderer;
@@ -46,6 +49,10 @@ export class Game {
   /** birds + aircraft (C2) */
   private wildlife?: Wildlife;
   private people?: People;
+  /** crowd / city / beach / birds / planes ambience (shares CarAudio's context) */
+  private worldAudio = new WorldAudio();
+  private worldBirds: BirdInfo[] = [];
+  private birdPoll = 0;
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
@@ -605,6 +612,7 @@ export class Game {
       throttle: p.throttleOut, speed: p.speed, slip: p.slip, boosting: p.boosting, crash: p.crash, gear: p.gear, braking: p.braking,
       roofMoving: this.car.model.roofMoving, brakeInput: this.input.brake, decel: this.decel,
     });
+    this.updateWorldAudio(dt, now, Math.abs(p.speed));
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
@@ -649,6 +657,29 @@ export class Game {
       },
       position: { pos: r.position, of: racers },
     };
+  }
+
+  /** Feed WorldAudio: listener = camera, crowd/walker density at the car, planes every frame, birds 4x a second. */
+  private updateWorldAudio(dt: number, now: number, speed: number) {
+    const wa = this.worldAudio;
+    wa.attach(this.audio.output);
+    if (!wa.attached) return;
+    const c = this.car.renderPos;
+    const cam = this.camera.position;
+    const clock = this.net ? this.net.serverNow() / 1000 : now / 1000;
+    if ((this.birdPoll -= dt) <= 0) {
+      this.birdPoll = 0.25;
+      this.worldBirds = this.wildlife?.flocks() ?? [];
+    }
+    const dir = this.camera.getWorldDirection(WA_DIR);
+    wa.update(dt, {
+      x: cam.x, y: cam.y, z: cam.z, yaw: Math.atan2(dir.x, dir.z), speed,
+      track: this.opts.track ?? 'valley', night: this.lighting.preset === 'night',
+      crowd: this.people?.nearCrowd(c.x, c.z) ?? 0,
+      walkers: this.people?.nearWalkers(c.x, c.z, clock) ?? 0,
+      planes: this.wildlife?.planes() ?? [],
+      birds: this.worldBirds,
+    });
   }
 
   /** Read-only state for automated tests (Playwright). */

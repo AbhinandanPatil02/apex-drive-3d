@@ -1,4 +1,5 @@
 import { ENGINE_WORKLET } from './engineWorklet.ts';
+import type { AudioOut } from './WorldAudio.ts';
 
 /**
  * Procedural car audio (Web Audio API, no sample files): everything is synthesised, so it is original
@@ -71,6 +72,11 @@ export class CarAudio {
 
   get running() {
     return this.ctx?.state === 'running';
+  }
+
+  /** The audio context, effects bus and shared noise buffer, for WorldAudio (null until audio has started). */
+  get output(): AudioOut | null {
+    return this.ctx ? { ctx: this.ctx, bus: this.sfxBus, noise: this.noise } : null;
   }
 
   start() {
