@@ -11,7 +11,8 @@ import { Car } from '../vehicles/Car.ts';
 import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
 import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting, type TimeOfDay } from './Lighting.ts';
-import { TestTrack } from './TestTrack.ts';
+import { createWorld, type DriveWorld } from './worlds.ts';
+import type { TrackId } from '../config/tracks.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
 import { SHADOW_MAP_SIZE, pixelRatioCap, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
@@ -36,7 +37,7 @@ export class Game {
   private world!: RAPIER.World;
   private events!: RAPIER.EventQueue;
   private car!: Car;
-  private track!: TestTrack;
+  private track!: DriveWorld;
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
@@ -75,7 +76,7 @@ export class Game {
   private laps!: LapTracker;
   private lapPrev = new THREE.Vector3();
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void } = {}) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void; track?: TrackId } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: GFX.msaa, powerPreference: 'high-performance' });
     initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
     this.post = new PostFx(this.renderer, this.scene, this.camera);
@@ -307,7 +308,7 @@ export class Game {
     this.events = new RAPIER.EventQueue(true);
     this.lighting = new Lighting(this.scene, { shadowMapSize: SHADOW_MAP_SIZE[this.settings.shadows] });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    this.track = new TestTrack(RAPIER, this.world, aniso);
+    this.track = createWorld(this.opts.track ?? 'valley', RAPIER, this.world, aniso);
     this.scene.add(this.track.group);
     const layout = this.track.layout;
     // online: each player starts in their own grid box
@@ -466,6 +467,7 @@ export class Game {
         const url = new URL(location.href);
         url.searchParams.set('car', next);
         url.searchParams.set('time', this.lighting.preset);
+        url.searchParams.set('track', this.opts.track ?? 'valley');
         location.assign(url.toString());
       }
       else if (action === 'timeOfDay') {

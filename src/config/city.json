@@ -1,0 +1,19 @@
+{
+  "name": "Meridian City",
+  "comment": "Street grid city. xs = north-south street centrelines (x), zs = east-west street centrelines (z). Travel direction of the circuit = node order; first node = start/finish line. Corners are filleted with cornerRadius.",
+  "xs": [-300, -180, -60, 60, 180, 300],
+  "zs": [-360, -240, -120, 0, 120, 240, 360],
+  "street": 14,
+  "avenues": { "x": [60], "z": [0], "width": 20 },
+  "sidewalk": 4,
+  "ring": 56,
+  "circuit": [
+    [60, -60], [60, 360], [-180, 360], [-180, 120], [-60, 120], [-60, -120],
+    [-300, -120], [-300, -360], [180, -360], [180, -240], [60, -240]
+  ],
+  "cornerRadius": 11,
+  "parks": [[1, 3]],
+  "seed": 20261206,
+  "grid": { "road": "circuit", "slots": 6, "firstGap": 9, "spacing": 8, "lateral": 2.8 },
+  "skyline": { "inner": 120, "outer": 900, "count": 170 }
+}

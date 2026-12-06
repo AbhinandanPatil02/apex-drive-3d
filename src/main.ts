@@ -10,6 +10,7 @@ import { Loading, trackLoads } from './ui/Loading.ts';
 import { NetClient } from './net/NetClient.ts';
 import { normalizeCode, isValidCode } from '../shared/protocol.ts';
 import { landscapeOnFirstTap } from './ui/landscape.ts';
+import { isTrackId, type TrackId } from './config/tracks.ts';
 
 const app = document.getElementById('app')!;
 document.getElementById('loading')?.remove(); // the static "LOADING…" placeholder; the menus / Loading take over
@@ -27,12 +28,12 @@ function lastPick(): Partial<CarPick> {
 }
 
 /** Build and start a game behind the loading screen (car GLBs, sky and track report progress). */
-function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient) {
+function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient, track: TrackId = 'valley') {
   const cfg = structuredClone(CARS[carId] ?? SPORTS);
   if (paint) cfg.paint = paint;
   const l = Loading.show(document.body, net ? `Joining room ${net.code}` : `Loading ${cfg.name}`);
   const untrack = trackLoads(THREE.DefaultLoadingManager, l, 0, 0.85);
-  const game = new Game(app, cfg, { time, net });
+  const game = new Game(app, cfg, { time, net, track });
   game
     .init()
     .then(async () => {
@@ -49,8 +50,8 @@ function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, ne
 }
 
 /** Online: the lobby resolved (host pressed Start) → drive with the room's client. */
-export function startMultiplayer(client: NetClient, carId: string, paint: PaintSpec | undefined, time: TimeOfDay = 'day') {
-  launch(carId, paint, time, client);
+export function startMultiplayer(client: NetClient, carId: string, paint: PaintSpec | undefined, time: TimeOfDay = 'day', track: TrackId = 'valley') {
+  launch(carId, paint, time, client, track);
 }
 
 if (import.meta.env.DEV) {
@@ -83,7 +84,7 @@ async function menuFlow() {
     } catch {
       // storage unavailable: the pick just isn't remembered
     }
-    launch(pick.carId, pick.paint, pick.time);
+    launch(pick.carId, pick.paint, pick.time, undefined, pick.track ?? 'valley');
     return;
   }
 }
@@ -97,9 +98,10 @@ if (params.has('mptest')) {
   void lobbyFlow(isValidCode(room) ? room : undefined, params.has('rejoin')).then((started) => {
     if (!started) void menuFlow();
   });
-} else if (params.has('car') || params.has('time') || params.has('drive')) {
+} else if (params.has('car') || params.has('time') || params.has('drive') || params.has('track')) {
   // direct links skip the menus (tests, the V car switch, shared links)
-  launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day');
+  const t = params.get('track');
+  launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day', undefined, isTrackId(t) ? t : 'valley');
 } else {
   void menuFlow();
 }

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import WORLD from '../config/world.json' with { type: 'json' };
 
-export type SurfaceId = 'asphalt' | 'kerb' | 'grass';
+export type SurfaceId = 'asphalt' | 'kerb' | 'grass' | 'sidewalk';
 
 export interface Surface {
   id: SurfaceId;
@@ -19,6 +19,8 @@ export const SURFACES: Record<SurfaceId, Surface> = {
   asphalt: { id: 'asphalt', grip: 1.0, rolling: 0.013, rough: 0 },
   kerb: { id: 'kerb', grip: 0.95, rolling: 0.016, rough: 0.35 },
   grass: { id: 'grass', grip: 0.62, rolling: 0.12, rough: 1 },
+  /** city pavement / plazas: firm but dusty, a little slower than the road */
+  sidewalk: { id: 'sidewalk', grip: 0.88, rolling: 0.02, rough: 0.15 },
 };
 
 export interface RailSection {
@@ -38,7 +40,8 @@ export interface HeightfieldSpec {
 
 export interface WorldData {
   name: string;
-  terrain: { margin: number; cell: number; hills: { x: number; z: number; h: number; sigma: number }[]; outerSize: number };
+  /** flat: no grass bumps (city) */
+  terrain: { margin: number; cell: number; hills: { x: number; z: number; h: number; sigma: number }[]; outerSize: number; flat?: boolean };
   roads: {
     id: string; closed: boolean; width: number; points: number[][];
     rails: { from: number; to: number; side: number }[]; kerbs: boolean; centreLine: boolean;
@@ -46,6 +49,8 @@ export interface WorldData {
   grid: { road: string; slots: number; firstGap: number; spacing: number; lateral: number };
   pads?: { id: string; x: number; z: number; w: number; d: number; yaw: number }[];
   scenery?: Record<string, unknown>;
+  /** city blocks (sidewalks + buildings, axis-aligned); everything else near the streets is asphalt */
+  blocks?: { x0: number; z0: number; x1: number; z1: number }[];
 }
 
 /** Flat concrete area (pit apron, building bases): level at height h, blended into the ground over 3 m. */
@@ -60,6 +65,9 @@ export interface Pad {
   h: number;
 }
 const PAD_BLEND = 3;
+
+/** City: sidewalk (block) surface height above the street. */
+export const CITY_CURB = 0.1;
 
 /** Rendered road strips sit this far above the road samples (circuit, other roads): physics matches it. */
 export const ROAD_LIFT = [0.02, 0.015];
@@ -270,6 +278,7 @@ export class TrackLayout {
 
   /** Small grass bumps (up to ~13 cm). */
   bumps(x: number, z: number) {
+    if (this.data.terrain.flat) return 0;
     return 0.075 * noise(x / 5.5, z / 5.5) + 0.04 * noise(x / 2.3 + 17, z / 2.3 - 9) + 0.015 * noise(x / 1.1, z / 1.1);
   }
 
@@ -401,6 +410,12 @@ export class TrackLayout {
 
   surfaceAt(x: number, z: number): Surface {
     if (this.pads.length && this.padAt(x, z, 0.3)) return SURFACES.asphalt;
+    const blocks = this.data.blocks;
+    if (blocks) {
+      // city: streets are asphalt wall to wall, blocks are pavement
+      for (const b of blocks) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return SURFACES.sidewalk;
+      return SURFACES.asphalt;
+    }
     const n = this.nearest(x, z);
     if (!n) return SURFACES.grass;
     const road = this.roads[n.road];
@@ -427,6 +442,11 @@ export class TrackLayout {
   }
 
   private groundWith(x: number, z: number, cands: number[], bestPerRoad: Float64Array, idxPerRoad: Int32Array) {
+    const blocks = this.data.blocks;
+    if (blocks) {
+      for (const b of blocks) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return CITY_CURB;
+      return 0;
+    }
     const T = this.macro(x, z) + this.bumps(x, z);
     if (cands.length === 0) return T;
     bestPerRoad.fill(Infinity);
@@ -468,7 +488,7 @@ export class TrackLayout {
     return T + acc / Math.max(1, sumW);
   }
 
-  private scratch = { cands: [] as number[], best: new Float64Array(8), idx: new Int32Array(8) };
+  private scratch = { cands: [] as number[], best: new Float64Array(128), idx: new Int32Array(128) };
 
   /** Ground height: flat road + shoulder, embankments into the terrain, uneven grass. */
   heightAt(x: number, z: number) {
@@ -479,8 +499,8 @@ export class TrackLayout {
   /** Heights on a regular grid (row-major: z outer, x inner). Fast: candidates are gathered per 12 m block. */
   sampleGrid(minX: number, minZ: number, nx: number, nz: number, step: number) {
     const out = new Float32Array(nx * nz);
-    const best = new Float64Array(8);
-    const idx = new Int32Array(8);
+    const best = new Float64Array(Math.max(8, this.roads.length));
+    const idx = new Int32Array(Math.max(8, this.roads.length));
     const blockCands = new Map<number, number[]>();
     for (let j = 0; j < nz; j++) {
       const z = minZ + j * step;

@@ -10,7 +10,19 @@ type Rapier = typeof RAPIER_NS;
 export const RAIL_OFFSET = 9.0;
 export const RAIL_HEIGHT = 0.78;
 
-export function buildTrackPhysics(R: Rapier, world: RAPIER_NS.World, layout: TrackLayout, scenery: Placement[] = []) {
+/** Axis-aligned solid box standing on the ground (city buildings). */
+export interface GroundBox {
+  x: number;
+  z: number;
+  hx: number;
+  hz: number;
+  h: number;
+}
+
+export function buildTrackPhysics(R: Rapier, world: RAPIER_NS.World, layout: TrackLayout, scenery: Placement[] = [], boxes: GroundBox[] = []) {
+  for (const b of boxes) {
+    world.createCollider(R.ColliderDesc.cuboid(b.hx, b.h / 2, b.hz).setTranslation(b.x, b.h / 2, b.z).setFriction(0.35).setRestitution(0.05));
+  }
   // ground: one heightfield over the whole drivable area (roads flat across, embankments, bumpy grass, hills)
   const hf = layout.heightfield;
   const { nrows, ncols, heights } = layout.buildHeights();

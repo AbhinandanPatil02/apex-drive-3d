@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TRACKS, TRACK_IDS, type TrackId } from '../config/tracks.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CARS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { CarModel, type PaintSpec } from '../vehicles/CarModel.ts';
@@ -9,6 +10,8 @@ export interface CarPick {
   /** undefined = the car's own default paint */
   paint?: PaintSpec;
   time: TimeChoice;
+  /** map (Free Drive); undefined = Kestrel Valley */
+  track?: TrackId;
 }
 
 interface Swatch {
@@ -143,6 +146,8 @@ export class CarSelect {
   private carId: string;
   private swatch = 0;
   private time: TimeChoice;
+  private track: TrackId;
+  private trackEls = new Map<TrackId, HTMLButtonElement>();
   private cards = new Map<string, HTMLElement>();
   private swatchEls: HTMLButtonElement[] = [];
   private timeEls = new Map<TimeChoice, HTMLButtonElement>();
@@ -159,6 +164,7 @@ export class CarSelect {
     this.canGoBack = back;
     this.carId = initial.carId && CARS[initial.carId] ? initial.carId : CAR_ORDER[0];
     this.time = initial.time ?? 'day';
+    this.track = initial.track ?? 'valley';
     if (initial.paint) {
       const i = SWATCHES.findIndex((s) => s.paint?.color === initial.paint!.color);
       this.swatch = i >= 0 ? i : 0;
@@ -194,7 +200,7 @@ export class CarSelect {
 
   /** current pick (tests / debugging) */
   get pick(): CarPick {
-    return { carId: this.carId, paint: SWATCHES[this.swatch].paint, time: this.time };
+    return { carId: this.carId, paint: SWATCHES[this.swatch].paint, time: this.time, track: this.track };
   }
 
   private buildStudio() {
@@ -292,12 +298,30 @@ export class CarSelect {
       this.timeEls.set(t, b);
     }
     time.appendChild(seg);
+    const map = document.createElement('div');
+    map.className = 'group';
+    map.innerHTML = '<span class="label">Map</span>';
+    const mseg = document.createElement('div');
+    mseg.className = 'seg';
+    for (const id of TRACK_IDS) {
+      const b = document.createElement('button');
+      b.textContent = id === 'city' ? 'City' : 'Hills';
+      b.title = `${TRACKS[id].name}: ${TRACKS[id].blurb}`;
+      b.dataset.track = id;
+      b.addEventListener('click', () => {
+        this.track = id;
+        this.refreshUi();
+      });
+      mseg.appendChild(b);
+      this.trackEls.set(id, b);
+    }
+    map.appendChild(mseg);
     const go = document.createElement('button');
     go.className = 'go';
     go.textContent = this.opts.confirm ?? 'Drive';
     go.addEventListener('click', () => this.done(this.pick));
     footer.append(paint);
-    if (!this.opts.noTime) footer.append(time);
+    if (!this.opts.noTime) footer.append(map, time);
     footer.append(go);
     this.root.append(header, side, footer);
     this.refreshUi();
@@ -307,6 +331,7 @@ export class CarSelect {
     for (const [id, el] of this.cards) el.classList.toggle('on', id === this.carId);
     this.swatchEls.forEach((el, i) => el.classList.toggle('on', i === this.swatch));
     for (const [t, el] of this.timeEls) el.classList.toggle('on', t === this.time);
+    for (const [t, el] of this.trackEls) el.classList.toggle('on', t === this.track);
   }
 
   private selectCar(id: string) {
