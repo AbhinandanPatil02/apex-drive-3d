@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadGltfScene } from '../vehicles/CarModel.ts';
 import type { Placement } from './scenery.ts';
 
-const KITS = ['assets/models/env/props.glb', 'assets/models/env/buildings.glb', 'assets/models/env/vegetation.glb', 'assets/models/env/city_props.glb'];
+const KITS = ['assets/models/env/props.glb', 'assets/models/env/buildings.glb', 'assets/models/env/vegetation.glb', 'assets/models/env/city_props.glb', 'assets/models/env/beach.glb'];
 /** Few, large, unique objects: plain meshes. Everything else is instanced. */
 const UNIQUE = new Set(['SM_PitGarage', 'SM_Grandstand', 'SM_ControlTower', 'SM_House', 'SM_Shed', 'SM_Gantry_Start']);
 /** assets with simpler versions named <asset>_LOD1 (mid) and <asset>_LOD2 (far billboard), switched at these

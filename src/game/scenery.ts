@@ -55,6 +55,12 @@ export const COLLIDERS: Record<string, ColliderShape[]> = {
   SM_Mailbox: [box(0.26, 0.6, 0.24)],
   SM_Kiosk: [box(1.25, 1.45, 0.85)],
   SM_Planter: [box(0.72, 0.4, 0.72)],
+  // beach kit (blender/scripts/beach_kit.py)
+  SM_LifeguardTower: [box(1.6, 2.3, 1.6)],
+  SM_BeachHut: [box(1.6, 1.6, 1.6)],
+  SM_BeachSet: [box(1.0, 0.45, 0.95, 0, 0.45, -0.15)],
+  SM_PierSection: [box(2.0, 0.6, 5.0, 0, 2.0)],
+  SM_Lighthouse: [cyl(3.3, 16)],
 };
 
 /** Approximate footprint radius used to keep trees away from objects. */
