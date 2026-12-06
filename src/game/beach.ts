@@ -400,5 +400,8 @@ diffuseColor.rgb = mix(seaCol, vec3(0.92, 0.95, 0.95), foam) * (1.0 - 0.75 * uNi
     setNight(on: boolean) {
       uniforms.uNight.value = on ? 1 : 0;
     },
+    get night() {
+      return uniforms.uNight.value > 0.5;
+    },
   };
 }

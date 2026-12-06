@@ -120,6 +120,15 @@ export class TestTrack {
       this.view.update(0, new THREE.Vector3(), true);
     }
     this.buildTerrain(0);
+    if (this.sea) {
+      // Low: coarser sea grid (8 m instead of 5 m across the surf zone)
+      const night = this.sea.night;
+      this.sea.mesh.removeFromParent();
+      this.sea.mesh.geometry.dispose();
+      this.sea = buildSea(this.layout, low);
+      this.sea.setNight(night);
+      this.group.add(this.sea.mesh);
+    }
   }
 
   private buildTerrain(anisotropy: number) {
