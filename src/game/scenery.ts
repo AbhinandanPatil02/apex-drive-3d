@@ -43,6 +43,18 @@ export const COLLIDERS: Record<string, ColliderShape[]> = {
   SM_Tree_Pine: [cyl(0.28, 4)],
   SM_Tree_Broad: [cyl(0.32, 4)],
   SM_Rock: [box(1.1, 0.4, 0.85, 0, 0.25)],
+  // city kit (blender/scripts/city_kit.py)
+  SM_TrafficLight_Go: [cyl(0.14, 5.6)],
+  SM_TrafficLight_Stop: [cyl(0.14, 5.6)],
+  SM_BusShelter: [box(2.2, 1.3, 0.85)],
+  SM_Bench: [box(0.92, 0.4, 0.3, 0, 0.4, 0.05)],
+  SM_Bin: [cyl(0.31, 0.96)],
+  SM_Hydrant: [cyl(0.19, 0.8)],
+  SM_Bollard: [cyl(0.11, 0.95)],
+  SM_ParkingMeter: [cyl(0.1, 1.42)],
+  SM_Mailbox: [box(0.26, 0.6, 0.24)],
+  SM_Kiosk: [box(1.25, 1.45, 0.85)],
+  SM_Planter: [box(0.72, 0.4, 0.72)],
 };
 
 /** Approximate footprint radius used to keep trees away from objects. */

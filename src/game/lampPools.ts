@@ -33,7 +33,15 @@ export function buildLampPools(scenery: Placement[], heightAt: (x: number, z: nu
     const s = p.scale;
     const cx = p.x + Math.sin(p.yaw) * LAMP_OFFSET[2] * s;
     const cz = p.z + Math.cos(p.yaw) * LAMP_OFFSET[2] * s;
-    const g = new THREE.PlaneGeometry(SIZE, SIZE, N, N).rotateX(-Math.PI / 2);
+    // flat ground (city streets + 10 cm curbs): 4x4 cells are enough and keep hundreds of city lamps cheap
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) {
+      const h = heightAt(cx + (i / 4 - 0.5) * SIZE, cz + (j / 4 - 0.5) * SIZE);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    const cells = hi - lo < 0.2 ? 4 : N;
+    const g = new THREE.PlaneGeometry(SIZE, SIZE, cells, cells).rotateX(-Math.PI / 2);
     const pos = g.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i++) {
       const x = cx + pos.getX(i);

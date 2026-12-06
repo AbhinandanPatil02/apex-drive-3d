@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadGltfScene } from '../vehicles/CarModel.ts';
 import type { Placement } from './scenery.ts';
 
-const KITS = ['assets/models/env/props.glb', 'assets/models/env/buildings.glb', 'assets/models/env/vegetation.glb'];
+const KITS = ['assets/models/env/props.glb', 'assets/models/env/buildings.glb', 'assets/models/env/vegetation.glb', 'assets/models/env/city_props.glb'];
 /** Few, large, unique objects: plain meshes. Everything else is instanced. */
 const UNIQUE = new Set(['SM_PitGarage', 'SM_Grandstand', 'SM_ControlTower', 'SM_House', 'SM_Shed', 'SM_Gantry_Start']);
 /** assets with simpler versions named <asset>_LOD1 (mid) and <asset>_LOD2 (far billboard), switched at these
@@ -130,6 +130,15 @@ export class SceneryView {
           mat.emissiveIntensity = 0.15;
           this.lampMaterials.push(mat);
         }
+        // city kit lit panels (bus-shelter ads, kiosk signs, rooftop billboards): night-boosted with the lamps
+        // (x6), so their emission colour is scaled down to read as a soft glow, not a bloom blob
+        if (mat.name.startsWith('MAT_Lamp') && mat.name !== 'MAT_Lamp' && !this.lampMaterials.includes(mat)) {
+          mat.emissive.multiplyScalar(0.32);
+          mat.emissiveIntensity = 0.15;
+          this.lampMaterials.push(mat);
+        }
+        // traffic-light lenses: always lit
+        if (mat.name.startsWith('MAT_Signal')) mat.emissiveIntensity = 2.2;
         if (mat.name === 'MAT_GantryLights' && !this.gantryMaterials.includes(mat)) {
           mat.emissiveIntensity = 0.6;
           this.gantryMaterials.push(mat);
