@@ -20,7 +20,7 @@ async function player(browser: Browser, name: string) {
   });
   page.on('pageerror', (e) => problems.push(`${name} pageerror: ${e.message}`));
   // low graphics so three WebGL games share the GPU comfortably
-  await page.addInitScript(() => localStorage.setItem('apex-drive-3d.settings.v1', JSON.stringify({ quality: 'low', shadows: 'off', resolutionScale: 0.6 })));
+  await page.addInitScript(() => localStorage.setItem('apex-drive-3d.settings.v2', JSON.stringify({ quality: 'low', shadows: 'off', resolutionScale: 0.6 })));
   await page.goto('/?mptest');
   await page.waitForFunction(() => !!(window as unknown as { __apexMp?: unknown }).__apexMp);
   return { ctx, page, problems, name };

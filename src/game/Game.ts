@@ -13,7 +13,7 @@ import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
-import { SHADOW_MAP_SIZE, PIXEL_RATIO_CAP, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
+import { SHADOW_MAP_SIZE, pixelRatioCap, isMobile, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
@@ -43,6 +43,7 @@ export class Game {
   private hud: Hud;
   private menu!: PauseMenu;
   readonly settings: Settings = loadSettings();
+  private readonly mobile = isMobile();
   private paused = false;
   // multiplayer
   private net?: NetClient;
@@ -59,6 +60,7 @@ export class Game {
   private crashFlash = document.createElement('div');
   private toast = document.createElement('div');
   private toastTimer = 0;
+  private lastWrongWay = -1e9;
   private acc = 0;
   private last = 0;
   private input: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -107,7 +109,7 @@ export class Game {
     } satisfies Partial<CSSStyleDeclaration>);
     Object.assign(this.toast.style, {
       // on phones the touch light/camera row is at the top centre: toasts go just below it
-      position: 'fixed', top: TouchControls.wanted() ? '84px' : '18px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
+      position: 'fixed', top: TouchControls.wanted() ? '56px' : '18px', left: '50%', transform: 'translateX(-50%)', padding: '7px 14px',
       borderRadius: '8px', background: 'rgba(10,12,16,0.6)', color: '#e8ebef', font: '600 13px system-ui, sans-serif',
       letterSpacing: '0.04em', pointerEvents: 'none', opacity: '0', transition: 'opacity .25s',
     } satisfies Partial<CSSStyleDeclaration>);
@@ -129,8 +131,7 @@ export class Game {
 
   /** Apply (and save) settings: graphics, camera, audio, key bindings. */
   applySettings(s: Settings) {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_CAP[s.quality]) * s.resolutionScale);
-    this.resize();
+    this.applyPixelRatio();
     this.post.setQuality(s.quality); // post-processing per preset (none / FXAA + bloom / AO + bloom + SMAA)
     // view distance + detail per preset (draw-call / triangle budgets, brief §10)
     this.camera.far = VIEW_DISTANCE[s.quality];
@@ -282,7 +283,14 @@ export class Game {
     for (const e of events) {
       if (e.type === 'lap') this.showToast(`Lap ${e.lap}  ${formatLap(e.lapMs)}${e.best ? '  · best' : ''}`);
       else if (e.type === 'missed') this.showToast('Checkpoint missed: lap not counted');
-      else if (e.type === 'wrongWay') this.showToast('Wrong way');
+      else if (e.type === 'wrongWay') {
+        // only when really driving backwards round the lap, and not every gate: it used to keep re-showing
+        const now = performance.now();
+        if (Math.abs(this.car.physics.speedKmh) > 15 && now - this.lastWrongWay > 4000) {
+          this.lastWrongWay = now;
+          this.showToast('Wrong way');
+        }
+      }
     }
   }
 
@@ -379,6 +387,34 @@ export class Game {
     });
   }
 
+  /** Adaptive resolution (phones): 1 = full, lowered in steps while the frame rate stays under ~45 fps. */
+  private dynScale = 1;
+  private fpsWindow = { t: 0, frames: 0 };
+
+  private applyPixelRatio() {
+    const s = this.settings;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap(s.quality)) * s.resolutionScale * this.dynScale);
+    this.resize();
+  }
+
+  /** Called every frame on phones: measure fps over 2 s windows; drop 15% resolution when slow, recover when fast. */
+  private adaptResolution(dt: number) {
+    const w = this.fpsWindow;
+    w.t += dt;
+    w.frames++;
+    if (w.t < 2) return;
+    const fps = w.frames / w.t;
+    w.t = 0;
+    w.frames = 0;
+    let next = this.dynScale;
+    if (fps < 45) next = Math.max(0.55, this.dynScale - 0.15);
+    else if (fps > 57 && this.dynScale < 1) next = Math.min(1, this.dynScale + 0.05);
+    if (next !== this.dynScale) {
+      this.dynScale = next;
+      this.applyPixelRatio();
+    }
+  }
+
   private resize = () => {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -458,6 +494,7 @@ export class Game {
   private frame = (now: number) => {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    if (this.mobile && !this.paused) this.adaptResolution(dt);
     if (this.paused && !this.net) {
       // frozen world behind the menu (Esc in the menu resumes)
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);

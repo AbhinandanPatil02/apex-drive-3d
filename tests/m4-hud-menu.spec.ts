@@ -101,7 +101,7 @@ test('M4 pause menu: Esc / button, freezes the car, restart, settings persist, k
   // settings survive a reload
   await page.reload();
   await ready(page);
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-drive-3d.settings.v1') ?? '{}'));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-drive-3d.settings.v2') ?? '{}'));
   expect(saved.quality).toBe('low');
   expect(saved.shadows).toBe('off');
   expect(saved.showFps).toBe(true);

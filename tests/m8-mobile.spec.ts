@@ -63,7 +63,7 @@ for (const { name, d } of PHONES) {
       await page.screenshot({ path: `test-shots/m8-${name.replace(' ', '')}-carselect.png` });
       await page.getByRole('button', { name: 'Drive', exact: true }).tap();
       await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 90_000 });
-      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-drive-3d.settings.v1') ?? '{}'));
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-drive-3d.settings.v2') ?? '{}'));
       expect(saved.quality, 'first run on a phone picks Low').toBe('low');
       await expect(page.locator('.tc.on')).toBeVisible();
       await page.waitForTimeout(1200);
@@ -78,9 +78,10 @@ for (const { name, d } of PHONES) {
       console.log(name, 'low budget', JSON.stringify(worst));
       expect(worst.calls).toBeLessThanOrEqual(120);
       expect(worst.tris).toBeLessThanOrEqual(200_000);
-      // canvas backing store respects the Low pixel-ratio cap (1.0 × 0.75 scale)
+      // phones render sharp (Low phone cap 1.75 at 100%) but never above the cap; adaptive resolution may lower it
       const px = await page.evaluate(() => { const c = document.querySelector('canvas')!; return c.width / c.clientWidth; });
-      expect(px).toBeLessThanOrEqual(1.01);
+      expect(px).toBeLessThanOrEqual(1.76);
+      expect(px).toBeGreaterThan(0.9);
       await page.screenshot({ path: `test-shots/m8-${name.replace(' ', '')}-landscape.png` });
       expect(await overlaps(page), 'landscape layout').toEqual([]);
       // portrait: the game asks to turn the phone (a dedicated landscape layout, brief §5)
@@ -105,6 +106,13 @@ for (const { name, d } of PHONES) {
       await page.waitForTimeout(800);
       await expect(page.locator('.tc .rotate')).toBeHidden();
       expect(await overlaps(page), 'landscape layout after rotating back').toEqual([]);
+      // pause menu on a phone (no Esc key): from any tab, the header's Back button returns to the game
+      await page.getByRole('button', { name: 'Pause' }).tap();
+      await expect(page.getByTestId('pm-close')).toBeVisible();
+      await page.locator('.pm nav button', { hasText: 'Graphics' }).tap();
+      await page.screenshot({ path: `test-shots/m8-${name.replace(' ', '')}-pause.png` });
+      await page.getByTestId('pm-close').tap();
+      await expect(page.locator('.pm')).toBeHidden();
       expect(problems, problems.join('\n')).toEqual([]);
     } finally {
       await ctx.close();

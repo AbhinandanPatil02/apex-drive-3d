@@ -34,13 +34,22 @@ export const QUALITY_PRESETS: Record<Quality, { resolutionScale: number; shadows
 
 /** Device pixel ratio cap per preset (brief §10), before the resolution scale. */
 export const PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1, medium: 1.25, high: 1.5 };
+/**
+ * Phones: their screens are small but dense (DPR 2.5–3), so a cap of 1 looks blurry. They get a higher cap;
+ * Game lowers it on the fly if the frame rate drops (adaptive resolution).
+ */
+export const PHONE_PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1.75, medium: 2, high: 2.25 };
+export function pixelRatioCap(q: Quality) {
+  return (isMobile() ? PHONE_PIXEL_RATIO_CAP : PIXEL_RATIO_CAP)[q];
+}
 /** View distance per preset (m): camera far plane; fog is pulled in to match on Low. */
 export const VIEW_DISTANCE: Record<Quality, number> = { low: 950, medium: 3000, high: 3000 };
 
 /** Shadow map size per shadow setting (0 = no shadows). */
 export const SHADOW_MAP_SIZE: Record<ShadowQuality, number> = { off: 0, low: 512, medium: 1024, high: 2048 };
 
-const KEY = 'apex-drive-3d.settings.v1';
+const KEY = 'apex-drive-3d.settings.v2';
+const KEY_V1 = 'apex-drive-3d.settings.v1';
 
 export function isMobile() {
   return typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
@@ -52,6 +61,7 @@ export function defaultSettings(): Settings {
   return {
     quality,
     ...QUALITY_PRESETS[quality],
+    ...(isMobile() ? { resolutionScale: 1 } : {}), // phones: full resolution (the cap above keeps it affordable)
     showFps: false,
     cameraDistance: 1,
     cameraHeight: 1,
@@ -68,9 +78,11 @@ export function defaultSettings(): Settings {
 export function loadSettings(): Settings {
   const d = defaultSettings();
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V1);
     if (!raw) return d;
     const saved = JSON.parse(raw) as Partial<Settings>;
+    // v1 saved 75% resolution on phones (blurry): v2 starts them at 100%
+    if (!localStorage.getItem(KEY) && isMobile()) saved.resolutionScale = 1;
     const out = { ...d, ...saved, bindings: { ...(saved.bindings ?? {}) } };
     // sanitise
     if (!['low', 'medium', 'high'].includes(out.quality)) out.quality = d.quality;

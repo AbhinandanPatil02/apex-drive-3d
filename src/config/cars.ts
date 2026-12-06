@@ -118,7 +118,7 @@ export const SPORTS: CarConfig = {
   steering: { maxAngle: 0.58, highSpeedAngle: 0.09, fadeSpeed: 16, rate: 6, returnRate: 6.5, yawDamping: 0.12 },
   aero: { dragArea: 0.39, downforce: 0.55 },
   nitro: { duration: 4, recharge: 9, accel: 4.5, extraTopSpeedKmh: 32 },
-  assist: { yawMax: 1.7, fadeSpeed: 42, yawGain: 10, align: 3 },
+  assist: { yawMax: 1.58, fadeSpeed: 38, yawGain: 10, align: 3 },
   maxSpeedKmh: 268,
   cameras: { cockpit: [0.37, 1.085, -0.24], hood: [0, 1.02, 0.55] },
 };

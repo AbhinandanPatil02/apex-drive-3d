@@ -14,19 +14,23 @@ type Hold = 'accelerate' | 'brake' | 'left' | 'right' | 'handbrake' | 'boost';
 const css = `
 .tc{position:fixed;inset:0;z-index:15;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:none}
 .tc.on{display:block}
-.tc button{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;border:1px solid rgba(255,255,255,.18);background:rgba(16,19,25,.55);color:#eef1f5;font:inherit;border-radius:16px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:0;margin:0}
+/* menus open (pause / settings): the driving buttons would sit on top of them */
+body:has(.pm.open) .tc.on{display:none}
+.tc button{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;border:1px solid rgba(255,255,255,.16);background:rgba(16,19,25,.38);color:#eef1f5;font:inherit;border-radius:16px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:0;margin:0}
 .tc button.down{background:rgba(90,169,255,.45);border-color:#9cc9ff}
-.tc .top{position:absolute;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:8px}
-.tc .top button{width:56px;height:56px;font-size:13px;font-weight:600;letter-spacing:.02em}
+.tc .top{position:absolute;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px}
+.tc .top button{width:44px;height:38px;font-size:11px;font-weight:600;letter-spacing:.02em;border-radius:11px}
 .tc .top button.lit{background:rgba(255,196,80,.42);border-color:#ffd27a;color:#fff}
 .tc .top button.blink{background:rgba(255,160,40,.5);border-color:#ffb347}
-.tc .steer{position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));display:flex;gap:12px}
-.tc .steer button{width:96px;height:96px;font-size:34px}
-.tc .pedals{position:absolute;right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:12px;align-items:end}
-.tc .pedals .gas{width:92px;height:150px;font-size:15px;font-weight:700;grid-row:1/3;grid-column:2}
-.tc .pedals .brk{width:92px;height:104px;font-size:15px;font-weight:700;grid-row:2;grid-column:1}
+.tc .steer{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;gap:10px}
+.tc .steer button{width:74px;height:74px;font-size:26px}
+/* nitro sits above the steer buttons: left thumb boosts while the right thumb holds the gas */
+.tc .steer button.nitro{grid-column:1/3;width:auto;height:42px;font-size:12px;font-weight:700;letter-spacing:.06em}
+.tc .pedals{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:10px;align-items:end}
+.tc .pedals .gas{width:74px;height:116px;font-size:13px;font-weight:700;grid-row:1/3;grid-column:2}
+.tc .pedals .brk{width:74px;height:74px;font-size:13px;font-weight:700;grid-row:2;grid-column:1}
 .tc .pedals .aux{display:flex;gap:10px;grid-row:1;grid-column:1;justify-content:flex-end}
-.tc .pedals .aux button{width:58px;height:58px;font-size:12px;font-weight:600}
+.tc .pedals .aux button{width:74px;height:42px;font-size:11px;font-weight:600}
 .tc .rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#0b0d10;color:#eef1f5;font-size:18px;line-height:1.5;pointer-events:auto;padding:24px}
 .tc .rotate b{display:block;font-size:44px;margin-bottom:10px}
 .tc .rotate button.land{margin:22px auto 0;padding:14px 26px;font-size:17px;font-weight:700;background:#2f7de1;border-color:#5aa9ff;border-radius:14px;touch-action:manipulation}
@@ -94,12 +98,14 @@ export class TouchControls {
 
     const steer = document.createElement('div');
     steer.className = 'steer';
-    steer.append(this.hold('left', '◀', 'Steer left'), this.hold('right', '▶', 'Steer right'));
+    const nitro = this.hold('boost', 'NITRO', 'Nitro');
+    nitro.classList.add('nitro');
+    steer.append(nitro, this.hold('left', '◀', 'Steer left'), this.hold('right', '▶', 'Steer right'));
     const pedals = document.createElement('div');
     pedals.className = 'pedals';
     const aux = document.createElement('div');
     aux.className = 'aux';
-    aux.append(this.hold('handbrake', 'HAND', 'Handbrake'), this.hold('boost', 'NITRO', 'Nitro'));
+    aux.append(this.hold('handbrake', 'HAND', 'Handbrake'));
     const gas = this.hold('accelerate', 'GAS', 'Accelerate');
     gas.classList.add('gas');
     const brk = this.hold('brake', 'BRAKE', 'Brake / reverse');

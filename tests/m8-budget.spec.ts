@@ -18,7 +18,7 @@ for (const q of ['low', 'medium', 'high'] as const) {
     const problems: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
     page.on('pageerror', (e) => problems.push(e.message));
-    await page.addInitScript((q) => localStorage.setItem('apex-drive-3d.settings.v1', JSON.stringify({ quality: q, ...(q === 'low' ? { resolutionScale: 0.75, shadows: 'off' } : { resolutionScale: 1, shadows: q }), showFps: true })), q);
+    await page.addInitScript((q) => localStorage.setItem('apex-drive-3d.settings.v2', JSON.stringify({ quality: q, ...(q === 'low' ? { resolutionScale: 0.75, shadows: 'off' } : { resolutionScale: 1, shadows: q }), showFps: true })), q);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/?drive&car=sports');
     await page.waitForFunction(() => (window as unknown as { __apex?: Apex }).__apex?.ready === true, null, { timeout: 90_000 });

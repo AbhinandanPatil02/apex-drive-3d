@@ -24,7 +24,7 @@ const css = `
 .pm{position:fixed;inset:0;display:none;place-items:center;background:rgba(4,6,10,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:20;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f5}
 .pm.open{display:grid}
 .pm .card{width:min(720px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:rgba(14,17,22,.94);border:1px solid rgba(255,255,255,.08);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.pm header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 6px}
+.pm header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px 6px;position:sticky;top:0;z-index:1;background:rgba(14,17,22,.98)}
 .pm h2{margin:0;font-size:20px;font-weight:650;letter-spacing:.02em}
 .pm nav{display:flex;gap:4px;padding:8px 18px 0;flex-wrap:wrap;border-bottom:1px solid rgba(255,255,255,.07)}
 .pm nav button{background:none;border:0;color:#9aa4b1;font:inherit;font-size:14px;padding:10px 12px;border-bottom:2px solid transparent;cursor:pointer}
@@ -78,7 +78,7 @@ export class PauseMenu {
     this.root.className = 'pm';
     this.root.dataset.testid = 'pause-menu';
     this.root.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-label="Paused">
-      <header><h2>${this.standalone ? 'Settings' : 'Paused'}</h2>${this.standalone ? '<button class="btn" data-act="close" data-testid="pm-close" style="min-height:0;padding:8px 14px">Close</button>' : ''}</header>
+      <header><h2>${this.standalone ? 'Settings' : 'Paused'}</h2><button class="btn" data-act="close" data-testid="pm-close" style="min-height:0;padding:8px 14px">${this.standalone ? 'Close' : '◀ Back to game'}</button></header>
       <nav>${['Game', 'Camera', 'Graphics', 'Audio', 'Controls'].map((t, i) => `<button data-tab="${i}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</nav>
       <section class="on" data-sec="0"><div class="btns">
         <button class="btn primary" data-act="resume" data-testid="pm-resume">Resume</button>

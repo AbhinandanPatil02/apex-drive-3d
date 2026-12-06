@@ -29,11 +29,11 @@ const css = `
 .hud .speedo{position:absolute;right:18px;bottom:18px;width:210px;height:210px}
 .hud.touch .pause,.hud.touch .icons{display:none}
 /* phones: the touch light/camera row owns the top centre, so lap box, minimap and race board sit below it, smaller */
-.hud.touch .lapbox{top:calc(max(10px,env(safe-area-inset-top)) + 66px);left:max(12px,env(safe-area-inset-left));transform:scale(.72);transform-origin:0 0}
-.hud.touch .map{top:calc(max(10px,env(safe-area-inset-top)) + 66px);right:max(12px,env(safe-area-inset-right));transform:scale(.62);transform-origin:100% 0}
+.hud.touch .lapbox{top:max(6px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));transform:scale(.6);transform-origin:0 0}
+.hud.touch .map{top:max(6px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));transform:scale(.5);transform-origin:100% 0}
 .hud .racebd{position:absolute;left:18px;top:142px}
-.hud.touch .racebd{left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 140px);transform:scale(.72);transform-origin:0 0}
-.hud.touch .speedo{right:auto;left:50%;bottom:8px;transform:translateX(-50%) scale(.7);transform-origin:50% 100%}
+.hud.touch .racebd{left:max(10px,env(safe-area-inset-left));top:calc(max(6px,env(safe-area-inset-top)) + 72px);transform:scale(.6);transform-origin:0 0}
+.hud.touch .speedo{right:auto;left:50%;bottom:4px;transform:translateX(-50%) scale(.48);transform-origin:50% 100%}
 .hud .speedo svg{position:absolute;inset:0}
 .hud .speed{position:absolute;left:0;right:0;top:66px;text-align:center;font-size:56px;font-weight:650;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
 .hud .unit{position:absolute;left:0;right:0;top:124px;text-align:center;font-size:11px;letter-spacing:.18em;color:#9aa4b1}

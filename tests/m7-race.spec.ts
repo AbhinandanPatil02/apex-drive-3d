@@ -27,7 +27,7 @@ async function player(browser: Browser, name: string) {
   });
   page.on('pageerror', (e) => problems.push(`${name} pageerror: ${e.message}`));
   await page.addInitScript((n) => {
-    localStorage.setItem('apex-drive-3d.settings.v1', JSON.stringify({ quality: 'low', shadows: 'off', resolutionScale: 0.6 }));
+    localStorage.setItem('apex-drive-3d.settings.v2', JSON.stringify({ quality: 'low', shadows: 'off', resolutionScale: 0.6 }));
     localStorage.setItem('apex-drive-3d.nickname', n);
   }, name);
   await page.goto('/?mptest');
