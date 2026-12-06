@@ -564,7 +564,12 @@ export class Game {
     if (this.countdown()) Object.assign(this.input, { throttle: 0, brake: 1, steer: this.input.steer, handbrake: true, boost: false });
     if (this.traffic) {
       const clock = this.net ? this.net.serverNow() / 1000 : now / 1000;
-      this.traffic.update(clock, dt, this.net ? null : this.car.renderPos);
+      const b = this.car.physics.body;
+      const lv = b.linvel();
+      const r = b.rotation();
+      const yaw = Math.atan2(2 * (r.w * r.y + r.x * r.z), 1 - 2 * (r.y * r.y + r.x * r.x));
+      const pos = b.translation();
+      this.traffic.update(clock, dt, { x: pos.x, z: pos.z, yaw, vx: lv.x, vz: lv.z }, !this.net);
     }
     this.wildlife?.update(this.net ? this.net.serverNow() / 1000 : now / 1000, dt, this.camera.position);
     this.people?.update(this.net ? this.net.serverNow() / 1000 : now / 1000, dt, this.camera.position, this.car.renderPos);

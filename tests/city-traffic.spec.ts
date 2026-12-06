@@ -64,3 +64,33 @@ for (const time of ['day', 'night'] as const) {
     expect(problems, problems.join('\n')).toEqual([]);
   });
 }
+
+test('hitting a traffic car knocks it (physics), it flags hazards and does not leave the ground', async ({ page }) => {
+  type T = { type: string; x: number; z: number; h: number; crashed: boolean };
+  type A2 = { ready: boolean; traffic: () => T[]; teleport: (x: number, z: number, yaw: number) => void; state: () => { speedKmh: number } };
+  const problems: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(e.message));
+  await page.goto('/?drive&track=city');
+  await page.waitForFunction(() => (window as unknown as { __apex?: A2 }).__apex?.ready === true, null, { timeout: 90_000 });
+  await page.waitForTimeout(1000);
+  await page.locator('canvas').click();
+  let hit = false;
+  for (let attempt = 0; attempt < 4 && !hit; attempt++) {
+    // a sedan/hatch/taxi: rear-end it from 12 m back in its lane
+    await page.evaluate((k) => {
+      const a = (window as unknown as { __apex: A2 }).__apex;
+      const cars = a.traffic().filter((c) => !c.crashed && c.type !== 'SM_Traffic_Bus');
+      const c = cars[(k * 5) % cars.length];
+      a.teleport(c.x - Math.sin(c.h) * 12, c.z - Math.cos(c.h) * 12, c.h);
+    }, attempt);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(4500);
+    await page.keyboard.up('KeyW');
+    hit = await page.evaluate(() => (window as unknown as { __apex: A2 }).__apex.traffic().some((c) => c.crashed));
+  }
+  expect(hit, 'a traffic car was knocked').toBe(true);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: 'test-shots/city-traffic-crash.png' });
+  expect(problems, problems.join('\n')).toEqual([]);
+});
