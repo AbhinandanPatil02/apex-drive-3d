@@ -12,6 +12,8 @@ import type { DriveInput } from '../vehicles/VehiclePhysics.ts';
 import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { createWorld, type DriveWorld } from './worlds.ts';
+import { Traffic } from './Traffic.ts';
+import { getCityPlan } from '../config/tracks.ts';
 import type { TrackId } from '../config/tracks.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
@@ -38,6 +40,7 @@ export class Game {
   private events!: RAPIER.EventQueue;
   private car!: Car;
   private track!: DriveWorld;
+  private traffic?: Traffic;
   private lighting!: Lighting;
   private rig!: CameraRig;
   private keys: Keyboard;
@@ -127,6 +130,7 @@ export class Game {
   setTimeOfDay(t: TimeOfDay) {
     this.lighting.setPreset(t);
     this.track.setNight(t === 'night');
+    this.traffic?.setNight(t === 'night');
     this.audio.setAmbience(t);
   }
 
@@ -324,6 +328,14 @@ export class Game {
     ]);
     this.car = car;
     this.scene.add(car.model.root);
+    if ((this.opts.track ?? 'valley') === 'city') {
+      // city traffic: loops around the blocks; in races only the loops that never touch the circuit
+      this.traffic = await Traffic.create(RAPIER, this.world, getCityPlan(), {
+        race: !!this.net,
+        max: this.settings.quality === 'low' ? 24 : 40,
+      });
+      this.scene.add(this.traffic.group);
+    }
     this.lighting.attachHeadlights(car.model.root);
     this.laps = new LapTracker(circuitGates(layout));
     this.lapPrev.copy(this.spawnPos);
@@ -529,6 +541,10 @@ export class Game {
     } else this.readInput(dt);
     if (this.net?.me?.race?.finished || this.results) Object.assign(this.input, { throttle: 0, brake: 0.5, steer: 0, handbrake: false, boost: false });
     if (this.countdown()) Object.assign(this.input, { throttle: 0, brake: 1, steer: this.input.steer, handbrake: true, boost: false });
+    if (this.traffic) {
+      const clock = this.net ? this.net.serverNow() / 1000 : now / 1000;
+      this.traffic.update(clock, dt, this.net ? null : this.car.renderPos);
+    }
     this.acc += dt;
     const p = this.car.physics;
     while (this.acc >= STEP) {
@@ -643,6 +659,7 @@ export class Game {
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       frames: () => this.frameCount,
+      traffic: () => this.traffic?.snapshot() ?? [],
       gpu: () => ({ programs: this.renderer.info.programs?.length ?? 0, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, pixelRatio: this.renderer.getPixelRatio() }),
       scenery: () => this.track.view?.stats() ?? {},
       setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
