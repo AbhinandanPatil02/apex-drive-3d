@@ -81,6 +81,7 @@ float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453)
 float fWin = 0.0;
 float fLit = 0.0;
 float fWinR = 0.0;
+vec3 fTint = vec3(1.0, 0.66, 0.34);
 float fStyle = mod(vFac.x, 8.0);
 if (fStyle > 0.5) {
   vec2 g = vFuv / vec2(vFac.z, vFac.y);
@@ -103,7 +104,27 @@ if (fStyle > 0.5) {
   fWin = mix(fWin, cov, smoothstep(0.25, 0.7, max(fw.x, fw.y)));
   float h = fHash(cell + vec2(sq, sq * 1.618));
   fWinR = fHash(cell.yx + vec2(sq * 0.37, 11.0));
-  fLit = step(h, 0.34 + 0.2 * step(cell.y, 0.5) * step(7.5, vFac.x)) * (0.55 + 0.9 * fHash(cell.yx + 3.7));
+  // night: whole floors tend to be busy or empty; shopfronts are almost all lit
+  bool shopRow = vFac.x > 7.5 && cell.y < 0.5;
+  float floorBusy = fHash(vec2(cell.y * 1.31, sq + 4.0));
+  float pLit = shopRow ? 0.88 : mix(0.06, 0.78, floorBusy * floorBusy);
+  fLit = step(h, pLit) * (shopRow ? 1.25 : 0.5 + 0.8 * fHash(cell.yx + 3.7));
+  // inside the window: brighter towards the ceiling, blinds pulled part-way down on some, shopfronts get a
+  // centre mullion and a dark kick plate
+  vec2 w = clamp((f - lo) / max(hi - lo, vec2(1e-3)), 0.0, 1.0);
+  float blind = fHash(cell + vec2(9.1, sq));
+  float shade = 0.7 + 0.45 * w.y;
+  if (!shopRow && blind < 0.45) shade *= mix(1.0, 0.3, step(1.0 - (0.25 + blind), w.y));
+  if (shopRow) shade *= step(0.12, w.y) * (1.0 - (1.0 - smoothstep(0.0, fw.x * 3.0, abs(f.x - 0.5) - 0.01)));
+  fLit *= shade;
+  // tint: homes warm (tungsten), offices mostly cool (fluorescent / LED), shops warm with a few coloured signs
+  float tv = fHash(cell + vec2(5.3, sq));
+  vec3 warm = vec3(1.0, 0.64, 0.32);
+  vec3 neutral = vec3(1.0, 0.84, 0.62);
+  vec3 cool = vec3(0.72, 0.84, 1.0);
+  if (shopRow) fTint = tv < 0.12 ? vec3(1.0, 0.35, 0.55) : tv < 0.22 ? vec3(0.35, 0.95, 0.9) : neutral;
+  else if (fStyle < 1.5) fTint = tv < 0.7 ? warm : neutral;
+  else fTint = tv < 0.6 ? cool : tv < 0.85 ? neutral : warm;
   // plinth: darker base course along the street (non-shop facades)
   if (vFac.x < 7.5) diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.85, 0.95, vFuv.y));
   // per-floor tone variation on the wall
@@ -116,8 +137,8 @@ if (fStyle > 0.5) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(0.06 + 0.12 * fWinR, 0.45, uNight), fWin);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, mix(0.9, 0.3, uNight), fWin);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance += fWin * uNight * (fLit * vec3(1.0, 0.66, 0.34) * 0.75 + vec3(0.012, 0.014, 0.02));`);
+totalEmissiveRadiance += fWin * uNight * (fLit * fTint * 0.75 + vec3(0.012, 0.014, 0.02));`);
   };
-  m.customProgramCacheKey = () => 'city-facade-v1';
+  m.customProgramCacheKey = () => 'city-facade-v2';
   return { material: m, uniforms };
 }

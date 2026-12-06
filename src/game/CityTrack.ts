@@ -33,6 +33,10 @@ export class CityTrack {
   private facade = facadeMaterial();
   private pools?: THREE.Mesh;
   private low = false;
+  private night = false;
+  private blinkT = 0;
+  private beaconMat = new THREE.MeshBasicMaterial({ name: 'MAT_Beacon', color: 0xff2a1a });
+  private shopGlow?: THREE.Mesh;
 
   constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number) {
     this.group.name = 'City';
@@ -45,6 +49,8 @@ export class CityTrack {
     this.buildMarkings();
     this.buildGridAndStart();
     this.buildBuildings();
+    this.buildBeacons();
+    this.shopGlow = this.buildShopGlow();
     const slot = this.layout.gridSlots()[0];
     this.spawn.pos.copy(slot.pos);
     this.spawn.yaw = slot.yaw;
@@ -57,6 +63,10 @@ export class CityTrack {
 
   update(dt: number, camPos: THREE.Vector3) {
     this.view?.update(dt, camPos);
+    // aviation beacons: short red flash every 1.5 s (brighter at night)
+    this.blinkT = (this.blinkT + dt) % 1.5;
+    const k = this.blinkT < 0.28 ? (this.night ? 7 : 3) : this.night ? 0.25 : 0.08;
+    this.beaconMat.color.setRGB(1 * k, 0.16 * k, 0.1 * k);
   }
 
   setLowDetail(low: boolean) {
@@ -71,6 +81,8 @@ export class CityTrack {
   /** Night: windows light up, street lamps glow and pool light on the road. */
   setNight(on: boolean) {
     this.facade.uniforms.uNight.value = on ? 1 : 0;
+    this.night = on;
+    if (this.shopGlow) this.shopGlow.visible = on;
     if (on && !this.pools) {
       this.pools = buildLampPools(this.scenery, (x, z) => this.layout.heightAt(x, z));
       this.group.add(this.pools);
@@ -243,6 +255,77 @@ export class CityTrack {
     line.position.set(p0.x, 0.022, p0.z);
     line.name = 'StartFinishLine';
     this.group.add(grid, line);
+  }
+
+  /** Red aviation lights on the roof corners of tall buildings (one draw, blinking in update()). */
+  private buildBeacons() {
+    const geos: THREE.BufferGeometry[] = [];
+    for (const b of [...this.plan.buildings, ...this.plan.skyline]) {
+      if (b.h < 55) continue;
+      const main = b.tiers.filter((t) => t.style !== 0);
+      if (!main.length) continue;
+      const top = main.reduce((a, t) => (t.y1 > a.y1 ? t : a));
+      const corners = b.h > 110 ? [[top.x0, top.z0], [top.x1, top.z0], [top.x0, top.z1], [top.x1, top.z1]] : [[(top.x0 + top.x1) / 2, (top.z0 + top.z1) / 2]];
+      for (const [x, z] of corners) geos.push(new THREE.BoxGeometry(0.7, 0.7, 0.7).translate(x, top.y1 + 0.9, z));
+    }
+    if (!geos.length) return;
+    const m = new THREE.Mesh(mergeGeometries(geos), this.beaconMat);
+    m.name = 'Beacons';
+    this.group.add(m);
+  }
+
+  /** Night: warm light from shop windows spilling onto the sidewalk in front of them (additive, one draw). */
+  private buildShopGlow() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d')!;
+    const img = g.createImageData(64, 64);
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const along = Math.min(1, Math.min(x, 63 - x) / 10); // soft ends
+        const away = Math.pow(1 - y / 63, 1.6); // bright at the wall, fading to the curb
+        const a = Math.round(255 * along * away);
+        img.data.set([a, a, a, 255], (y * 64 + x) * 4);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    const mat = new THREE.MeshBasicMaterial({
+      name: 'MAT_ShopGlow', map: tex, color: new THREE.Color(1.0, 0.72, 0.42).multiplyScalar(0.6),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+    });
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const y = CITY_CURB + 0.012;
+    const reach = this.plan.spec.sidewalk + 0.6;
+    for (const b of this.plan.buildings) {
+      if (!b.shop) continue;
+      const bl = this.plan.blocks.find((k) => b.x0 >= k.x0 - 0.1 && b.x1 <= k.x1 + 0.1 && b.z0 >= k.z0 - 0.1 && b.z1 <= k.z1 + 0.1);
+      if (!bl) continue;
+      // [wall line, outward direction]: only walls facing a street across a sidewalk
+      const sides: [number, number, number, number, number, number][] = []; // x0,z0,x1,z1 along the wall + out dir
+      if (b.z0 - bl.z0 <= reach) sides.push([b.x0, b.z0, b.x1, b.z0, 0, -(b.z0 - bl.z0 - 0.3)]);
+      if (bl.z1 - b.z1 <= reach) sides.push([b.x0, b.z1, b.x1, b.z1, 0, bl.z1 - b.z1 - 0.3]);
+      if (b.x0 - bl.x0 <= reach) sides.push([b.x0, b.z0, b.x0, b.z1, -(b.x0 - bl.x0 - 0.3), 0]);
+      if (bl.x1 - b.x1 <= reach) sides.push([b.x1, b.z0, b.x1, b.z1, bl.x1 - b.x1 - 0.3, 0]);
+      for (const [ax, az, bx, bz, ox, oz] of sides) {
+        const q = [[ax, az, 0, 0], [bx, bz, 1, 0], [bx + ox, bz + oz, 1, 1], [ax + ox, az + oz, 0, 1]];
+        for (const k of [0, 1, 2, 0, 2, 3]) {
+          pos.push(q[k][0], y, q[k][1]);
+          uv.push(q[k][2], q[k][3]);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(geo, mat);
+    m.material.side = THREE.DoubleSide;
+    m.name = 'ShopGlow';
+    m.renderOrder = 2;
+    m.visible = false;
+    this.group.add(m);
+    return m;
   }
 
   /** Buildings merged per city quadrant (frustum-culled as 4 pieces) + the outer ring + the distant skyline. */
