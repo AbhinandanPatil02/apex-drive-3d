@@ -104,8 +104,10 @@ if (fStyle > 0.5) {
   float h = fHash(cell + vec2(sq, sq * 1.618));
   fWinR = fHash(cell.yx + vec2(sq * 0.37, 11.0));
   fLit = step(h, 0.34 + 0.2 * step(cell.y, 0.5) * step(7.5, vFac.x)) * (0.55 + 0.9 * fHash(cell.yx + 3.7));
+  // plinth: darker base course along the street (non-shop facades)
+  if (vFac.x < 7.5) diffuseColor.rgb *= mix(0.62, 1.0, smoothstep(0.85, 0.95, vFuv.y));
   // per-floor tone variation on the wall
-  diffuseColor.rgb *= 0.9 + 0.1 * fHash(vec2(cell.y, sq));
+  diffuseColor.rgb *= (0.9 + 0.1 * fHash(vec2(cell.y, sq))) * 0.86; // walls a touch darker: pale plaster glared in full sun
   vec3 glass = fStyle > 1.5 && fStyle < 2.5 ? vec3(0.34, 0.42, 0.5) : vec3(0.22, 0.26, 0.3);
   diffuseColor.rgb = mix(diffuseColor.rgb, glass * (0.85 + 0.3 * h) * (1.0 - 0.8 * uNight), fWin);
   // floor slab line between storeys (subtle), punched and ribbon facades

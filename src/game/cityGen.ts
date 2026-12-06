@@ -264,8 +264,13 @@ export function generateCity(spec: CitySpec): CityPlan {
         tiers.push({ x0: b.x0 + k2, z0: b.z0 + k2, x1: b.x1 - k2, z1: b.z1 - k2, y0: y2 + 0.6, y1: h + 4, style });
       }
     }
+    // cornice / parapet cap on every main tier: a slightly wider band at the top (reads as a roof edge)
+    for (const t of [...tiers]) {
+      const o = t.style === STYLE.curtain ? 0.12 : 0.35;
+      tiers.push({ x0: t.x0 - o, z0: t.z0 - o, x1: t.x1 + o, z1: t.z1 + o, y0: t.y1 - 0.55, y1: t.y1 + 0.08, style: STYLE.plain });
+    }
     // rooftop plant / water tank boxes
-    const top = tiers[tiers.length - 1];
+    const top = tiers[tiers.length - 1]; // the top tier's cornice
     const units = Math.floor(range(0, 3));
     for (let u = 0; u < units; u++) {
       const sw = Math.min(range(2.5, 6), (top.x1 - top.x0) * 0.4);
