@@ -57,8 +57,8 @@ XF = {'whip': 'smoothleft', 'sweep': 'fadewhite', 'flash': 'fadewhite', 'dip': '
 
 # (start, end, text, font, size, y, style)
 TEXTS = [
-    (0.6, BAR * 1.9, 'FEEL IT.', FONT, 150, 'h*0.40', 'hit'),
-    (BAR * 2, BAR * 3.9, 'HEAR IT.', FONT, 150, 'h*0.40', 'hit'),
+    (0.6, BAR * 1.9, 'FEEL IT.', FONT, 150, 'h*0.72', 'hit'),
+    (BAR * 2, BAR * 3.9, 'HEAR IT.', FONT, 150, 'h*0.72', 'hit'),
     (4 * BAR, 6 * BAR - 0.1, 'APEX DRIVE 3D', FONT, 160, 'h*0.15', 'title'),
     (6 * BAR, 8 * BAR - 0.1, '4 CARS', FONT, 170, 'h*0.14', 'hit'),
     (8 * BAR, 10 * BAR - 0.1, 'PICK YOUR RIDE', FONT, 130, 'h*0.14', 'hit'),
