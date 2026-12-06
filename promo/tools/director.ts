@@ -68,6 +68,38 @@ function fence(spot: any, track: string, frac = 0.38) {
 }
 const roadLen = (track: string, road: number) => ROADS[track][road].pts.length * 2;
 
+/**
+ * Crowd point of view from INSIDE the grandstand (C1): over the shoulder of a fan in a middle tier, so the rows in
+ * front (heads, raised arms) fill the bottom of the frame and the track runs below. Never inside a spectator:
+ * every other fan's body must be clear of the lens.
+ * tier: 0 = front row .. 9 = top; side: -1..1 along the stand (0 = middle); back: metres behind the fan.
+ */
+function standCam(spots: any[], track: string, tier = 4, side = 0, back = 0.85, lift = 0.38) {
+  const groundOf = (s: any) => roadAt(track, s.road ?? 0, s.t).y;
+  const stand = spots.filter((s) => s.y - 1.6 - groundOf(s) > 0.9); // standing on a tier, not at the fence
+  if (!stand.length) throw new Error('standCam: no grandstand fans near the camera point');
+  const ys = [...new Set(stand.map((s) => Math.round((s.y - groundOf(s)) * 2) / 2))].sort((a, b) => a - b);
+  const want = ys[Math.min(ys.length - 1, Math.max(0, tier))];
+  const row = stand.filter((s) => Math.abs(s.y - groundOf(s) - want) < 0.3);
+  const fx = Math.sin(row[0].yaw), fz = Math.cos(row[0].yaw); // towards the track
+  const lat = (s: any) => s.x * fz - s.z * fx; // position along the row
+  row.sort((a, b) => lat(a) - lat(b));
+  const fan = row[Math.round((row.length - 1) * (0.5 + 0.45 * side))];
+  const clear = (x: number, y: number, z: number) =>
+    spots.every((o) => o === fan || Math.hypot(o.x - x, o.z - z) > 0.7 || o.y < y - 2.0 || o.y > y + 0.35);
+  // behind the fan's shoulder, nudged sideways until no body is around the lens
+  for (const off of [0.35, -0.35, 0.6, -0.6, 0.85, -0.85, 0]) {
+    for (const b of [back, back + 0.4, back + 0.8]) {
+      const x = fan.x - fx * b + fz * off, z = fan.z - fz * b - fx * off, y = fan.y + lift;
+      if (clear(x, y, z)) {
+        const rp = roadAt(track, fan.road ?? 0, fan.t);
+        return { x, y, z, yaw: fan.yaw, t: fan.t, road: fan.road ?? 0, gy: rp.y, fan };
+      }
+    }
+  }
+  throw new Error('standCam: no clear spot behind the fans');
+}
+
 // ---------------------------------------------------------------------------------------------------- shots
 const kmh = (v: number) => v;
 export const SHOTS: Shot[] = [
@@ -75,14 +107,12 @@ export const SHOTS: Shot[] = [
   {
     name: 'A_crowd_open', track: 'valley', time: 'day', car: 'sports', secs: 4 * BAR + 1, audio: ['hero', 'c1', 'c2'], pre: 60,
     async setup(page, mem) {
-      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 40));
-      // a front-row fan: lowest eye near the track
-      const s0 = spots.sort((a: any, b: any) => a.roadDist - b.roadDist)[0];
-      const rp = roadAt('valley', 0, s0.t);
-      // stand at the fence: 60 % of the way from the front-row fan to the road, eye 1.5 m over the road
-      const s = { ...s0, gy: rp.y, x: s0.x + (rp.x - s0.x) * 0.38, z: s0.z + (rp.z - s0.z) * 0.38, y: 0, up: roadAt('valley', 0, s0.t - 0.04) };
+      // in the grandstand, over a fan's shoulder (C1): rows of fans in front, the straight below
+      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 260));
+      const s0 = standCam(spots, 'valley', 4, 0.15);
+      const s = { ...s0, up: roadAt('valley', 0, s0.t - 0.04) };
       mem.spot = s;
-      console.log('  spot', JSON.stringify(s0), 'road', JSON.stringify(rp));
+      console.log('  stand cam', JSON.stringify({ x: s.x, y: s.y, z: s.z, t: s.t }));
       const L = roadLen('valley', 0);
       const lead = 3.375; // s between the teleport (190 m upstream at 205 km/h) and the pass
       const order = [['c1', 'muscle', 3], ['c2', 'sedan', 5], ['hero', null, 0]] as const;
@@ -98,7 +128,7 @@ export const SHOTS: Shot[] = [
     camera(c) {
       const s = c.mem.spot;
       const gy = s.gy;
-      const eye: V3 = [s.x, gy + 2.4, s.z];
+      const eye: V3 = [s.x, s.y, s.z];
       // look at the nearest approaching car, smoothly (a fan's head following the cars)
       let best: Pose | null = null, bd = Infinity;
       for (const p of Object.values(c.poses)) {
@@ -210,8 +240,8 @@ export const SHOTS: Shot[] = [
   {
     name: 'F_night_crowd', track: 'valley', time: 'night', car: 'sports', secs: BAR * 1.2 + 1, audio: ['hero'], pre: 60,
     async setup(page, mem) {
-      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 40));
-      const s = fence(spots.sort((a: any, b: any) => a.roadDist - b.roadDist)[2] ?? spots[0], 'valley', 0.45);
+      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 260));
+      const s = standCam(spots, 'valley', 2, -0.55, 0.75, 0.32); // lower tier, nearer one end: closer, faster pass
       mem.spot = s;
       const L = roadLen('valley', 0);
       await page.evaluate(([t]) => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 1); c.drive('hero', { road: 0, t, lateral: -1.2, speedKmh: 210 }); },
@@ -221,90 +251,91 @@ export const SHOTS: Shot[] = [
       const s = c.mem.spot;
       const p = c.poses.hero;
       const look = damp(c.mem, 'look', [p.x + p.vx * 0.12, p.y + 0.5, p.z + p.vz * 0.12], 6, c.dt);
-      const gy = s.gy;
-      return { pos: [s.x, gy + 2.2, s.z], look, fov: 46 };
+      return { pos: [s.x, s.y, s.z], look, fov: 46 };
     },
   },
-  // G1: city night, low front tracking (traffic crossing behind)
+  // G1: city night, low front tracking down the long avenue; traffic crosses at the junctions behind (C2)
   {
-    name: 'G1_city_front', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 120,
+    name: 'G1_city_front', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 90,
     async setup(page) {
-      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 4); c.drive('hero', { road: 0, t: 0.3, speedKmh: 95 }); });
-    },
-    camera(c) {
-      const p = c.poses.hero;
-      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 5, c.dt);
-      const u = ease(c.t / this.secs);
-      return { pos: rel(p, yaw, lerp(6.5, 5.0, u), lerp(1.5, -1.5, u), 0.55), look: rel(p, yaw, 0, 0, 0.6), fov: 46 };
-    },
-  },
-  // G2: city night, side tracking at wheel height
-  {
-    name: 'G2_city_side', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 120,
-    async setup(page) {
-      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 4); c.drive('hero', { road: 0, t: 0.62, speedKmh: 110 }); });
-    },
-    camera(c) {
-      const p = c.poses.hero;
-      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 5, c.dt);
-      const u = ease(c.t / this.secs);
-      return { pos: rel(p, yaw, lerp(-1.5, 1.8, u), -5.5, 0.7), look: rel(p, yaw, lerp(0.5, 0, u), 0, 0.6), fov: 44 };
-    },
-  },
-  // G3: city night, crane rising behind the car between the towers
-  {
-    name: 'G3_city_crane', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 120,
-    async setup(page) {
-      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 4); c.drive('hero', { road: 0, t: 0.45, speedKmh: 120 }); });
-    },
-    camera(c) {
-      const p = c.poses.hero;
-      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 3, c.dt);
-      const u = ease(c.t / this.secs);
-      return { pos: rel(p, yaw, lerp(-6, -14, u), 0, lerp(1.2, 28, u)), look: rel(p, yaw, lerp(4, 30, u), 0, 0.5), fov: 50 };
-    },
-  },
-  // H1: beach day, side tracking past the pier (camera on the sand side)
-  {
-    name: 'H1_beach_pier', track: 'beach', time: 'day', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 60,
-    async setup(page) {
-      await page.evaluate(() => { const c = (window as any).__apex.cine; c.paint('hero', 5); c.roof('hero', 1, false); c.drive('hero', { road: 0, t: 0.085, speedKmh: 120 }); });
+      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.beams(0, 0.12); c.fill(90); c.paint('hero', 3); c.drive('hero', { road: 0, t: 0.672, lateral: -1.8, speedKmh: 105 }); });
     },
     camera(c) {
       const p = c.poses.hero;
       const yaw = dampAngle(c.mem, 'yaw', p.yaw, 4, c.dt);
       const u = ease(c.t / this.secs);
-      return { pos: rel(p, yaw, lerp(-3, 2, u), -7, 1.4), look: rel(p, yaw, 1, 0, 0.6), fov: 48 };
+      // ahead of the car and off its headlight axis, closing in slowly; aimed a little above the bonnet
+      return { pos: rel(p, yaw, lerp(12, 8.5, u), lerp(-3.2, -2.4, u), lerp(1.25, 0.95, u)), look: rel(p, yaw, 0, -0.3, 0.75), fov: 42 };
     },
   },
-  // H2: beach night, static wide toward the lighthouse, hero passes close (Doppler)
+  // G2: city night, side tracking along the start/finish straight (crowds, shop lights) (C2)
+  {
+    name: 'G2_city_side', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 90,
+    async setup(page) {
+      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.fill(110); c.paint('hero', 3); c.drive('hero', { road: 0, t: 0.004, lateral: 1.8, speedKmh: 110 }); });
+    },
+    camera(c) {
+      const p = c.poses.hero;
+      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 4, c.dt);
+      const u = ease(c.t / this.secs);
+      return { pos: rel(p, yaw, lerp(-2.5, 2.5, u), -8.5, 1.35), look: rel(p, yaw, lerp(0.8, -0.4, u), 0, 0.7), fov: 38 };
+    },
+  },
+  // G3: city night, crane rising behind the car between the towers (C2)
+  {
+    name: 'G3_city_crane', track: 'city', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 90,
+    async setup(page) {
+      await page.evaluate(() => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 3); c.drive('hero', { road: 0, t: 0.69, lateral: -1.8, speedKmh: 115 }); });
+    },
+    camera(c) {
+      const p = c.poses.hero;
+      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 3, c.dt);
+      const u = ease(c.t / this.secs);
+      return { pos: rel(p, yaw, lerp(-6, -12, u), 0, lerp(1.3, 22, u)), look: rel(p, yaw, lerp(4, 34, u), 0, 0.5), fov: 50 };
+    },
+  },
+  // H1: beach day, side tracking down the promenade; camera on the inland side so the sand, sea and the pier sit
+  // behind the car (it passes the pier about 60% into the shot) (C2)
+  {
+    name: 'H1_beach_pier', track: 'beach', time: 'day', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 60,
+    async setup(page) {
+      await page.evaluate(() => { const c = (window as any).__apex.cine; c.paint('hero', 2); c.roof('hero', 0, false); c.drive('hero', { road: 0, t: 0.045, lateral: 1.8, speedKmh: 115 }); });
+    },
+    camera(c) {
+      const p = c.poses.hero;
+      const yaw = dampAngle(c.mem, 'yaw', p.yaw, 4, c.dt);
+      const u = ease(c.t / this.secs);
+      return { pos: rel(p, yaw, lerp(-2.5, 3, u), -9.0, 1.3), look: rel(p, yaw, lerp(1.2, -0.6, u), 0, 0.8), fov: 50 };
+    },
+  },
+  // H2: beach night, static frame on the lighthouse from the far side of the lower headland road; the hero
+  // sweeps through the foreground about 70% into the shot (Doppler) (C2)
   {
     name: 'H2_lighthouse', track: 'beach', time: 'night', car: 'sports', secs: 2 * BAR + 0.6, audio: ['hero'], pre: 60,
     async setup(page, mem) {
-      const r = roadAt('beach', 0, 0.23);
-      mem.r = r;
       const L = roadLen('beach', 0);
-      // camera 7 m beside the road at t=0.23; hero arrives there 1.6 s into the shot
-      await page.evaluate(([t]) => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.paint('hero', 1); c.drive('hero', { road: 0, t, speedKmh: 170 }); },
-        [0.23 - (170 / 3.6) * (1.0 + 1.6) / L] as const);
+      const lh: V3 = [246.6, 11, 483.6];
+      const r = roadAt('beach', 0, 0.22);
+      // 9 m off the centreline on the side away from the lighthouse
+      const right = rel({ x: r.x, y: r.y, z: r.z } as Pose, r.yaw, 0, -9, 1.1);
+      const left = rel({ x: r.x, y: r.y, z: r.z } as Pose, r.yaw, 0, 9, 1.1);
+      const d = (e: V3) => Math.hypot(e[0] - lh[0], e[2] - lh[2]);
+      mem.eye = d(right) > d(left) ? right : left;
+      mem.look = lh;
+      // ~125 km/h: 1 s pre-roll + 70% of the shot before it crosses the frame
+      await page.evaluate(([t]) => { const c = (window as any).__apex.cine; c.lights('hero', 1); c.fill(60); c.paint('hero', 6); c.drive('hero', { road: 0, t, lateral: 1.8, speedKmh: 125 }); },
+        [0.22 + 36 / L - (125 / 3.6) * (1 + 0.7 * (2 * BAR + 0.6)) / L] as const);
     },
     camera(c) {
-      const r = c.mem.r;
-      const eye = rel({ x: r.x, y: 0, z: r.z } as Pose, r.yaw, 0, -7, 0);
-      eye[1] = c.poses.hero.y + 1.3; // ground-ish height near the road
-      const lh: V3 = [247, 30, 484];
-      const p = c.poses.hero;
-      const near = Math.hypot(p.x - r.x, p.z - r.z) < 45;
-      const tgt: V3 = near ? [p.x, p.y + 0.6, p.z] : lerp3([p.x, p.y + 0.6, p.z], lh, 0.65);
-      return { pos: eye, look: damp(c.mem, 'look', tgt, 4, c.dt), fov: 50 };
+      return { pos: c.mem.eye, look: c.mem.look, fov: 40 };
     },
   },
   // I: finale, 4 cars racing past the grandstand at night, crowd POV
   {
     name: 'I_finale', track: 'valley', time: 'night', car: 'sports', secs: 3 * BAR + 2.5, audio: ['hero', 'c1', 'c2', 'c3'], pre: 60,
     async setup(page, mem) {
-      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 40));
-      const s = fence(spots.sort((a: any, b: any) => a.roadDist - b.roadDist)[1] ?? spots[0], 'valley', 0.4);
+      const spots = await page.evaluate(() => (window as any).__apex.crowdSpots(-17, 21, 260));
+      const s = standCam(spots, 'valley', 5, 0.4, 0.9, 0.42);
       mem.spot = s;
       const L = roadLen('valley', 0);
       const cars = [['c1', 'muscle', 3], ['c2', 'van', 6], ['c3', 'sedan', 4], ['hero', null, 1]] as const;
@@ -328,8 +359,7 @@ export const SHOTS: Shot[] = [
         if (ahead && d < bd) { bd = d; best = p; }
       }
       const tgt: V3 = best ? [best.x + best.vx * 0.12, best.y + 0.5, best.z + best.vz * 0.12] : [s.x, s.y, s.z + 10];
-      const gy = s.gy;
-      return { pos: [s.x, gy + 2.3 + 0.02 * Math.sin(c.t * 1.7), s.z], look: damp(c.mem, 'look', tgt, 5, c.dt), fov: 48 };
+      return { pos: [s.x, s.y + 0.02 * Math.sin(c.t * 1.7), s.z], look: damp(c.mem, 'look', tgt, 5, c.dt), fov: 48 };
     },
   },
   // J: logo background, slow low orbit of the hero at night, lights on
@@ -338,12 +368,12 @@ export const SHOTS: Shot[] = [
     async setup(page, mem) {
       const r = roadAt('valley', 0, 0.04);
       mem.r = r;
-      await page.evaluate(([x, z, yaw]) => { const c = (window as any).__apex.cine; c.place('hero', x, z, yaw, 0); c.lights('hero', 2); c.paint('hero', 1); }, [r.x, r.z, r.yaw] as const);
+      await page.evaluate(([x, z, yaw]) => { const c = (window as any).__apex.cine; c.place('hero', x, z, yaw, 0); c.lights('hero', 1); c.paint('hero', 3); }, [r.x, r.z, r.yaw] as const);
     },
     camera(c) {
       const r = c.mem.r;
       const u = c.t / this.secs;
-      const ang = lerp(0.3, -0.3, u);
+      const ang = lerp(0.95, 0.55, u);
       const base = { x: r.x, y: c.poses.hero.y, z: r.z } as Pose;
       return { pos: rel(base, r.yaw, Math.cos(ang) * 7.5, Math.sin(ang) * 7.5, 0.8), look: [r.x, base.y + 0.6, r.z], fov: 40 };
     },
