@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GFX } from '../config/gfx.ts';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 
 export interface LightingOptions {
@@ -42,6 +43,7 @@ export class Lighting {
   readonly headlights: THREE.SpotLight[] = [];
   /** soft additive beam cones in front of the lenses (cheap "volumetric" look; the brief's fake for all cars) */
   private coneMat?: THREE.ShaderMaterial;
+  private cones: THREE.Mesh[] = [];
   private headLevel = 0;
   preset: TimeOfDay = 'day';
   private readonly sunDir = PRESETS.day.dir.clone();
@@ -174,7 +176,9 @@ export class Lighting {
       cone.rotation.x = 0.06; // aimed slightly down, like the beam
       cone.renderOrder = 3;
       cone.frustumCulled = false;
+      cone.visible = false; // drawn only while it shows (night, lights on): two big additive cones cost fill rate
       root.add(cone);
+      this.cones.push(cone);
     }
   }
 
@@ -214,8 +218,12 @@ export class Lighting {
       // beams read at night; in daylight they would only wash the view out
       const night = this.preset === 'night' ? 1 : 0;
       this.coneMat.uniforms.uIntensity.value = (level === 0 ? 0 : level === 1 ? 0.09 : 0.13) * night;
+      for (const c of this.cones) c.visible = this.coneMat.uniforms.uIntensity.value > 0;
     }
     for (const s of this.headlights) {
+      // phones by day: no real spot lights at all (every lit pixel of every material would evaluate two spots);
+      // toggling visibility changes the shader light count, so this only flips with day / night
+      if (!GFX.daySpotlights) s.visible = this.preset === 'night';
       s.intensity = level === 0 ? 0 : level === 1 ? 260 : 520;
       s.angle = level === 2 ? 0.38 : 0.5;
       s.distance = level === 2 ? 190 : 110;

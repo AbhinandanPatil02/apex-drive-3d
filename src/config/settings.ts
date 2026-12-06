@@ -38,7 +38,7 @@ export const PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1, medium: 1.25, 
  * Phones: their screens are small but dense (DPR 2.5–3), so a cap of 1 looks blurry. They get a higher cap;
  * Game lowers it on the fly if the frame rate drops (adaptive resolution).
  */
-export const PHONE_PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1.75, medium: 2, high: 2.25 };
+export const PHONE_PIXEL_RATIO_CAP: Record<Quality, number> = { low: 1.5, medium: 1.75, high: 2 };
 export function pixelRatioCap(q: Quality) {
   return (isMobile() ? PHONE_PIXEL_RATIO_CAP : PIXEL_RATIO_CAP)[q];
 }

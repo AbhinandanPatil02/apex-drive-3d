@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GFX } from '../config/gfx.ts';
 import { initTextures } from '../assets/textures.ts';
 import { PostFx } from '../render/PostFx.ts';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -13,7 +14,7 @@ import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { TestTrack } from './TestTrack.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
-import { SHADOW_MAP_SIZE, pixelRatioCap, isMobile, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
+import { SHADOW_MAP_SIZE, pixelRatioCap, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
@@ -43,7 +44,6 @@ export class Game {
   private hud: Hud;
   private menu!: PauseMenu;
   readonly settings: Settings = loadSettings();
-  private readonly mobile = isMobile();
   private paused = false;
   // multiplayer
   private net?: NetClient;
@@ -76,7 +76,7 @@ export class Game {
   private lapPrev = new THREE.Vector3();
 
   constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void } = {}) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: GFX.msaa, powerPreference: 'high-performance' });
     initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
     this.post = new PostFx(this.renderer, this.scene, this.camera);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
@@ -393,22 +393,34 @@ export class Game {
 
   private applyPixelRatio() {
     const s = this.settings;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatioCap(s.quality)) * s.resolutionScale * this.dynScale);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, GFX.pixelCap ?? pixelRatioCap(s.quality)) * s.resolutionScale * this.dynScale);
     this.resize();
   }
 
-  /** Called every frame on phones: measure fps over 2 s windows; drop 15% resolution when slow, recover when fast. */
+  /**
+   * Called every frame on phones: fps over 3 s windows. Below 40 fps drop resolution 15% (never under 1 CSS px
+   * per pixel, which would look blurry); after three good windows (> 57 fps) raise it 10%. Each change resizes
+   * the canvas (reallocates GPU buffers), so it changes rarely and in steps.
+   */
+  private goodWindows = 0;
   private adaptResolution(dt: number) {
     const w = this.fpsWindow;
     w.t += dt;
     w.frames++;
-    if (w.t < 2) return;
+    if (w.t < 3) return;
     const fps = w.frames / w.t;
     w.t = 0;
     w.frames = 0;
+    const cap = Math.min(window.devicePixelRatio, GFX.pixelCap ?? pixelRatioCap(this.settings.quality)) * this.settings.resolutionScale;
+    const floor = Math.min(1, 1 / cap);
     let next = this.dynScale;
-    if (fps < 45) next = Math.max(0.55, this.dynScale - 0.15);
-    else if (fps > 57 && this.dynScale < 1) next = Math.min(1, this.dynScale + 0.05);
+    if (fps < 40) {
+      next = Math.max(floor, this.dynScale - 0.15);
+      this.goodWindows = 0;
+    } else if (fps > 57 && ++this.goodWindows >= 3) {
+      next = Math.min(1, this.dynScale + 0.1);
+      this.goodWindows = 0;
+    }
     if (next !== this.dynScale) {
       this.dynScale = next;
       this.applyPixelRatio();
@@ -494,7 +506,7 @@ export class Game {
   private frame = (now: number) => {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    if (this.mobile && !this.paused) this.adaptResolution(dt);
+    if (GFX.adaptive && !this.paused) this.adaptResolution(dt);
     if (this.paused && !this.net) {
       // frozen world behind the menu (Esc in the menu resumes)
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
@@ -621,6 +633,7 @@ export class Game {
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
+      gpu: () => ({ programs: this.renderer.info.programs?.length ?? 0, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, pixelRatio: this.renderer.getPixelRatio() }),
       scenery: () => this.track.view?.stats() ?? {},
       setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
       /** online: who am I, room, remote car positions, connection */

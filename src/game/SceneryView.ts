@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GFX } from '../config/gfx.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadGltfScene } from '../vehicles/CarModel.ts';
 import type { Placement } from './scenery.ts';
@@ -11,6 +12,8 @@ const UNIQUE = new Set(['SM_PitGarage', 'SM_Grandstand', 'SM_ControlTower', 'SM_
 const LOD_DIST = [75, 160];
 /** Low quality: trees drop to the simpler versions sooner */
 const LOD_DIST_LOW = [45, 110];
+/** phones (Low): leaf-card trees are mostly overdraw + alpha test, the costliest pixels on a mobile GPU */
+const LOD_DIST_PHONE = [32, 85];
 
 type Part = { geometry: THREE.BufferGeometry; material: THREE.Material };
 
@@ -23,7 +26,7 @@ function cutout(src: THREE.MeshStandardMaterial) {
     m.transparent = false;
     m.opacity = 1;
     m.alphaTest = 0.5;
-    m.alphaToCoverage = true;
+    m.alphaToCoverage = GFX.alphaToCoverage && GFX.msaa;
     m.depthWrite = true;
     m.side = THREE.DoubleSide;
     m.roughness = 0.9;
@@ -218,7 +221,7 @@ export class SceneryView {
     this.lodTimer -= dt;
     if (this.lodTimer > 0 && !force) return;
     this.lodTimer = 0.25;
-    const d2 = (this.low ? LOD_DIST_LOW : LOD_DIST).map((d) => d * d);
+    const d2 = (this.low ? (GFX.phoneTrees ? LOD_DIST_PHONE : LOD_DIST_LOW) : LOD_DIST).map((d) => d * d);
     for (const set of this.lodSets) {
       // only rebuild (and re-upload) a set when some tree actually changed level: buffer uploads are what
       // costs on integrated GPUs, not this loop

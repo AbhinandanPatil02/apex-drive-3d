@@ -16,6 +16,9 @@ const css = `
 .tc.on{display:block}
 /* menus open (pause / settings): the driving buttons would sit on top of them */
 body:has(.pm.open) .tc.on{display:none}
+/* phones: no backdrop blur anywhere in game (re-blurred every frame over the moving 3D view, at full screen density) */
+html.touchui .tc button,html.touchui .hud .panel,html.touchui .pm,html.touchui .rb{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.touchui .hud .panel{background:rgba(9,11,15,.6)}
 .tc button{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;border:1px solid rgba(255,255,255,.16);background:rgba(16,19,25,.38);color:#eef1f5;font:inherit;border-radius:16px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:0;margin:0}
 .tc button.down{background:rgba(90,169,255,.45);border-color:#9cc9ff}
 .tc .top{position:absolute;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px}
@@ -69,6 +72,7 @@ export class TouchControls {
       document.head.appendChild(st);
     }
     this.el.className = 'tc';
+    if (TouchControls.wanted()) document.documentElement.classList.add('touchui');
     this.el.dataset.ui = 'touch';
     const top = document.createElement('div');
     top.className = 'top';
