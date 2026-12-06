@@ -309,6 +309,22 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
 - Phones: the first tap requests fullscreen + landscape lock, and the rotate prompt has a "Play in landscape" button,
   because with auto-rotate off the player was stuck on the prompt (Android Chrome; iOS Safari can't lock orientation).
 
+## City map: Meridian City (C2, 3b6a011, 295e7ba, c480222)
+- Second map next to Kestrel Valley (Hills). Car select **Map: Hills / City**; lobby host picks the map; `?track=city`.
+- `src/config/city.json` → `cityGen.ts` (seeded): 6×7 street grid (14 m streets, 20 m avenues), **2.6 km street
+  circuit** with 10 corners, 17 open side streets, raised sidewalks with 10 cm curbs (physics too), ~500 buildings
+  fitted to the blocks (downtown towers with setbacks up to ~165 m, mid-rise offices, low shops/apartments), a park,
+  an outer ring of buildings closing the city, distant skyline.
+- Buildings: merged per quadrant (a handful of draws); one facade shader draws punched / curtain-wall / ribbon
+  windows and shopfronts: reflective glass by day, ~35% of windows lit at night. Cornices, plinths, rooftop units.
+- Streets: lane lines, yellow double centre line on avenues, zebra crossings + stop lines at every intersection,
+  start grid + chequered line + gantry, street lights along the circuit (night light pools), corner chevrons.
+- Multiplayer: optional `track` in RoomInfo + host-only `{t:'track'}` (old clients = valley); server validates laps
+  with `shared/cityGates.json` (17 gates).
+- Budgets (city-budget.spec, RTX 3050 1080p): Low 81 draws / 121k tris (night), Medium 124 / 142k, 60 fps.
+- Tests: city.spec, city-budget.spec, city-race.spec (2 browsers), mp-server-sanity map checks, checkpoints-sanity.
+- In progress (C1): Blender street-props kit (traffic lights, shelters, benches …) via `src/game/cityProps.ts`; deploy.
+
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
 - Blender MCP not used (per brief); all assets are reproducible scripts.
