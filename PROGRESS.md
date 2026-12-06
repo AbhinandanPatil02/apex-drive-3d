@@ -337,6 +337,17 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
 - Budgets (beach-budget.spec): Low (night) 111 draws / 188k tris, Medium 171 / 372k, 60 fps.
 - Next (C1): Blender beach kit (huts, lifeguard towers, umbrellas, pier, lighthouse) via `src/game/beachProps.ts`.
 
+## Sky life + detailed traffic cars (C2, 8d3d0cd, ababbad)
+- `Wildlife.ts`: birds (1 instanced draw, wing flap in the vertex shader; gulls on the beach, pigeons and crows in
+  the city incl. a park flock that lifts off and lands, crows and hawks in the valley; most roost at night) and
+  aircraft (1 instanced draw: airliner with contrails, banner plane over the beach, light plane over the valley,
+  news helicopter over downtown; spinning rotors, blinking nav lights). Pure function of the shared clock.
+  `planes()` / `flocks()` feed C3's world audio. Test: wildlife.spec (3 maps, day + night).
+- `traffic_kit.py` → `traffic.glb` (Medium/High; Low keeps the lean city_props cars): arched, bevelled bodies,
+  glasshouse with pillars, tyre + rim + hub wheels, mirrors, grilles, plates; taxi sign, van doors, bus doors.
+  ~1.0–1.27k tris per vehicle. City Medium 178 draws / 441k tris.
+- Beach Low: palms one LOD, sea on an 8 m grid; with people + wildlife 118 draws / 185k tris.
+
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
 - Blender MCP not used (per brief); all assets are reproducible scripts.
