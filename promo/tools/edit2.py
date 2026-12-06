@@ -147,7 +147,7 @@ def main():
             continue
         inputs += ['-i', ew]
         slow = f',asetrate={int(48000 * sp)},aresample=48000' if sp != 1.0 else ''
-        quiet = 1.0 if clip[0] in 'AFI' else 0.55  # the crowd/Doppler shots carry the sound; elsewhere under the music
+        quiet = 2.6 if clip[0] in 'AFI' else 0.7  # the crowd/Doppler shots carry the sound; elsewhere under the music
         fade = min(0.08, dur / 4)
         parts.append(f'[{k}:a]atrim=start={ss:.3f}:duration={dur * sp:.3f},asetpts=PTS-STARTPTS{slow},atrim=duration={dur:.3f},'
                      f'afade=t=in:d={fade}:curve=tri,afade=t=out:st={dur - fade:.3f}:d={fade},volume={quiet},'
@@ -161,7 +161,7 @@ def main():
             if clip[0] not in 'AFI':
                 continue
             inputs += ['-i', crowd]
-            parts.append(f'[{k}:a]atrim=start=1.5:duration={min(6.5, dur):.3f},asetpts=PTS-STARTPTS,volume=0.6,'
+            parts.append(f'[{k}:a]atrim=start=1.5:duration={min(6.5, dur):.3f},asetpts=PTS-STARTPTS,volume=0.9,'
                          f'afade=t=in:d=0.4,afade=t=out:st={max(0.1, min(6.5, dur) - 0.6):.3f}:d=0.6,'
                          f'adelay={int(starts[i] * 1000)}|{int(starts[i] * 1000)}[cr{i}]')
             mixins.append(f'[cr{i}]')
@@ -183,7 +183,7 @@ def main():
                  f"afade=t=out:st={total - 1.2:.3f}:d=1.2,alimiter=limit=0.95[aout]")
     parts = alabels + parts
     os.makedirs('promo/out', exist_ok=True)
-    out = 'promo/out/apex_drive_reel_v2.mp4'
+    out = sys.argv[1] if len(sys.argv) > 1 else 'promo/out/apex_drive_reel_v2.mp4'
     cmd = ['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(parts), '-map', '[vout]', '-map', '[aout]',
            '-t', f'{total:.3f}', '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-maxrate', '20M', '-bufsize', '40M',
            '-profile:v', 'high', '-r', str(FPS), '-c:a', 'aac', '-b:a', '256k', '-ar', '48000', '-movflags', '+faststart', out]
