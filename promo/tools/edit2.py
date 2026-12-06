@@ -28,7 +28,7 @@ def passes(shot):
 # ---- segments: (clip, source start, output duration, speed, transition INTO this segment, transition length)
 def build_segments():
     pa = passes('A_crowd_open') or [2.5]
-    a0 = max(0.0, pa[0] - BAR)  # first pass on bar 1
+    a0 = max(0.0, pa[0] - 4.25)  # single hero pass lands at reel 4.25 s
     pf = passes('F_night_crowd') or [2.0]
     pi = passes('I_finale') or [4.0]
     i0 = max(0.0, pi[0] - BAR * 0.75)
@@ -138,7 +138,8 @@ def main():
     n = len(segs)
     ai = n
     inputs += ['-i', A + 'beat2.wav']
-    alabels.append(f'[{ai}:a]volume=0.85[mus]')
+    # cold open: music ducked to 0.25 so the single pass carries it, back up 7.2-7.5 s into the drop
+    alabels.append(f"[{ai}:a]volume='if(lt(t,7.2),0.25,if(lt(t,7.5),0.25+(t-7.2)/0.3*0.6,0.85))':eval=frame[mus]")
     k = ai + 1
     mixins = ['[mus]']
     for i, (clip, ss, dur, sp, tr, tl) in enumerate(segs):
@@ -147,7 +148,7 @@ def main():
             continue
         inputs += ['-i', ew]
         slow = f',asetrate={int(48000 * sp)},aresample=48000' if sp != 1.0 else ''
-        quiet = 2.6 if clip[0] in 'AFI' else 0.7  # the crowd/Doppler shots carry the sound; elsewhere under the music
+        quiet = 3.5 if clip[0] == 'A' else 2.6 if clip[0] in 'FI' else 0.7  # the crowd/Doppler shots carry the sound; elsewhere under the music
         fade = min(0.08, dur / 4)
         parts.append(f'[{k}:a]atrim=start={ss:.3f}:duration={dur * sp:.3f},asetpts=PTS-STARTPTS{slow},atrim=duration={dur:.3f},'
                      f'afade=t=in:d={fade}:curve=tri,afade=t=out:st={dur - fade:.3f}:d={fade},volume={quiet},'
@@ -158,7 +159,7 @@ def main():
     crowd = A + 'world_crowd_pass.wav'
     if os.path.exists(crowd):
         for i, (clip, ss, dur, sp, tr, tl) in enumerate(segs):
-            if clip[0] not in 'AFI':
+            if clip[0] not in 'FI':
                 continue
             inputs += ['-i', crowd]
             parts.append(f'[{k}:a]atrim=start=1.5:duration={min(6.5, dur):.3f},asetpts=PTS-STARTPTS,volume=0.9,'
@@ -166,6 +167,16 @@ def main():
                          f'adelay={int(starts[i] * 1000)}|{int(starts[i] * 1000)}[cr{i}]')
             mixins.append(f'[cr{i}]')
             k += 1
+    # cold open: whoosh peaking at the pass (4.25 s) + a cheer swell right after it
+    inputs += ['-i', A + 'whoosh.wav']
+    parts.append(f'[{k}:a]volume=0.8,adelay=3950|3950[pw]')
+    mixins.append('[pw]')
+    k += 1
+    if os.path.exists(crowd):
+        inputs += ['-i', crowd]
+        parts.append(f'[{k}:a]atrim=start=2.0:duration=4.0,asetpts=PTS-STARTPTS,volume=0.6,afade=t=in:d=0.3,afade=t=out:st=3.0:d=1.0,adelay=3000|3000[pc]')
+        mixins.append('[pc]')
+        k += 1
     # transition SFX
     sfx = {'whip': 'whoosh', 'sweep': 'shimmer', 'zoom': 'whoosh', 'flash': 'impact'}
     for i, s in enumerate(segs):
