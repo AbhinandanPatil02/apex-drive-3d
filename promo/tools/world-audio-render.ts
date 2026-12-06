@@ -22,6 +22,12 @@ const res = await p.evaluate(async () => {
     planes: (t) => ({ x: 0, y: 1, z: 0, yaw: 0, speed: 0, track: 'valley', night: false, crowd: 0, walkers: 0,
       planes: [{ x: -700 + 90 * t * 2, y: 200, z: 300, kind: 'jet' }, { x: 400 - 45 * t, y: 120, z: -150, kind: 'prop' }] }),
   };
+  // traffic: hits at 15 / 40 / 80 km/h, then blocked beeps, an angry blast and a distant honk
+  const events: Record<string, [number, (w: InstanceType<typeof WorldAudio>) => void][]> = {
+    traffic: [[0.5, (w) => w.hit(5, 5, 15)], [2, (w) => w.hit(-5, 5, 40)], [3.5, (w) => w.hit(0, 6, 80)],
+      [5, (w) => w.honk(10, 10, 'blocked')], [6, (w) => w.honk(-20, 15, 'angry')], [7.5, (w) => w.honk(0, 0, 'distant')]],
+  };
+  scenarios.traffic = () => ({ x: 0, y: 1, z: 0, yaw: 0, speed: 0, track: 'valley', night: false, crowd: 0, walkers: 0, planes: [] });
   const out: Record<string, { wav: string; rms: number[]; peak: number }> = {};
   for (const [name, fr] of Object.entries(scenarios)) {
     const secs = 8;
@@ -36,7 +42,7 @@ const res = await p.evaluate(async () => {
     const step = 0.05;
     for (let t = step; t < secs; t += step) {
       const tt = t;
-      ctx.suspend(tt).then(() => { w.update(step, fr(tt)); ctx.resume(); });
+      ctx.suspend(tt).then(() => { w.update(step, fr(tt)); for (const [at, fn] of events[name] ?? []) if (at > tt - step && at <= tt) fn(w); ctx.resume(); });
     }
     const buf = await ctx.startRendering();
     const L = buf.getChannelData(0), R = buf.getChannelData(1);

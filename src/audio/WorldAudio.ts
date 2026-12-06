@@ -5,6 +5,8 @@
  *  - city: pedestrian chatter murmur near walkers + a low distant-traffic hum on the city map
  *  - beach: surf (slow swelling low-passed noise)
  *  - birds: gull cries, crow caws, hawk screeches and pigeon coos from the nearby flocks (Wildlife.flocks)
+ *  - traffic: car-on-car impact (thud + metal crunch + glass tinkle, scaled by impact speed) and horns
+ *    (short double beep when blocked, long blast after a crash, faint distant honks around the city)
  *  - planes: jets (low roar + faint turbine whine), props (buzzy saw + blade beat) and helicopters (rotor chop),
  *    distance-attenuated,
  *    panned by bearing, Doppler-shifted
@@ -59,6 +61,7 @@ export class WorldAudio {
   private whooT = 0;
   private birdT: Record<BirdInfo['kind'], number> = { gull: 1, pigeon: 2, crow: 3, hawk: 6 };
   private frame?: WorldFrame;
+  private cityHonkT = 4;
 
   /** Build the graph once the car audio context exists (call again any time; it builds only once). */
   attach(out: AudioOut | null) {
@@ -438,6 +441,123 @@ export class WorldAudio {
     };
   }
 
+  /** Distance gain (1 at <= 8 m, falling with distance) and pan for a world point. */
+  private place(x: number, z: number, ref: number) {
+    const f = this.frame;
+    if (!f) return { g: 1, pan: 0 };
+    const d = Math.hypot(x - f.x, z - f.z);
+    return { g: 1 / (1 + (Math.max(0, d - 8) / ref) ** 2), pan: this.panOf(x, z) * 0.8 };
+  }
+
+  /** Player hit a traffic car at (x, z) with this closing speed. */
+  hit(x: number, z: number, impactKmh: number) {
+    const o = this.o;
+    if (!o || o.ctx.state === 'closed' || impactKmh < 3) return;
+    const { ctx, noise } = o;
+    const s = Math.min(1, impactKmh / 70);
+    const { g: dg, pan: pv } = this.place(x, z, 25);
+    const t = ctx.currentTime + 0.005;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pv;
+    p.connect(this.gain);
+    const lvl = (0.25 + 0.75 * s) * dg;
+    // body thud: falling low sine
+    const o1 = ctx.createOscillator();
+    o1.frequency.setValueAtTime(95 + 40 * s, t);
+    o1.frequency.exponentialRampToValueAtTime(40, t + 0.25 + 0.2 * s);
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(lvl * 0.9, t);
+    g1.gain.exponentialRampToValueAtTime(0.0001, t + 0.3 + 0.3 * s);
+    o1.connect(g1).connect(p);
+    o1.start(t);
+    o1.stop(t + 0.7);
+    // sheet-metal crunch: noise through a few ringing bands, a cluster of short hits
+    const hits = 2 + Math.round(4 * s);
+    for (let i = 0; i < hits; i++) {
+      const tt = t + i * (0.012 + Math.random() * 0.03);
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 600 + Math.random() * 2400;
+      f.Q.value = 3 + Math.random() * 5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(lvl * (1.2 + Math.random()), tt);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.08 + Math.random() * 0.15 * (0.5 + s));
+      src.connect(f).connect(g).connect(p);
+      src.start(tt, Math.random() * 1.5);
+      src.stop(tt + 0.3);
+    }
+    // glass / plastic tinkle on harder hits
+    if (s > 0.35) {
+      const n = Math.round(4 + 10 * s);
+      for (let i = 0; i < n; i++) {
+        const tt = t + 0.05 + Math.random() * (0.25 + 0.35 * s);
+        const ob = ctx.createOscillator();
+        ob.type = 'triangle';
+        ob.frequency.value = 3000 + Math.random() * 4500;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(lvl * 0.05, tt);
+        g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.04 + Math.random() * 0.06);
+        ob.connect(g).connect(p);
+        ob.start(tt);
+        ob.stop(tt + 0.12);
+      }
+    }
+  }
+
+  /** A traffic car honks at (x, z): 'blocked' = two short beeps, 'angry' = long blast, 'distant' = far-off city honk. */
+  honk(x: number, z: number, kind: 'blocked' | 'angry' | 'distant') {
+    const o = this.o;
+    if (!o || o.ctx.state === 'closed') return;
+    const { ctx } = o;
+    const { g: dg, pan: pv } = kind === 'distant' ? { g: 1, pan: Math.random() * 1.6 - 0.8 } : this.place(x, z, 40);
+    const lvl = (kind === 'distant' ? 0.012 + Math.random() * 0.012 : 0.11) * dg;
+    if (lvl < 0.002) return;
+    const t = ctx.currentTime + 0.01;
+    // car horn: two slightly buzzy tones a major third apart (each car its own pitch), through a horn resonance
+    const f0 = 360 + Math.random() * 120;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = f0 * 2.4;
+    bp.Q.value = 0.9;
+    const shape = ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const v = i / 127.5 - 1; curve[i] = Math.tanh(3 * v); }
+    shape.curve = curve;
+    const env = ctx.createGain();
+    env.gain.value = 0;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pv;
+    const out: AudioNode[] = [bp];
+    if (kind === 'distant') {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 900;
+      bp.connect(lp);
+      out[0] = lp;
+    }
+    shape.connect(bp);
+    out[0].connect(env).connect(p).connect(this.gain);
+    const blasts: [number, number][] =
+      kind === 'blocked' ? [[0, 0.14], [0.22, 0.18]] : kind === 'angry' ? [[0, 0.9 + Math.random() * 0.6]] : Math.random() < 0.5 ? [[0, 0.35]] : [[0, 0.12], [0.2, 0.12]];
+    for (const [a, d] of blasts) {
+      env.gain.setValueAtTime(0, t + a);
+      env.gain.linearRampToValueAtTime(lvl, t + a + 0.015);
+      env.gain.setValueAtTime(lvl, t + a + d);
+      env.gain.linearRampToValueAtTime(0, t + a + d + 0.03);
+    }
+    const end = t + blasts[blasts.length - 1][0] + blasts[blasts.length - 1][1] + 0.1;
+    for (const r of [1, 1.26]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = f0 * r;
+      osc.connect(shape);
+      osc.start(t);
+      osc.stop(end);
+    }
+  }
+
   update(dt: number, f: WorldFrame) {
     const o = this.o;
     if (!o || o.ctx.state === 'closed' || dt <= 0) return;
@@ -475,6 +595,13 @@ export class WorldAudio {
     const city = f.track === 'city';
     ease(this.murmur.gain, city ? Math.min(1, f.walkers) * (f.night ? 0.03 : 0.045) : 0, 0.8);
     ease(this.hum.gain, city ? (f.night ? 0.05 : 0.07) : 0, 1);
+    if (city) {
+      this.cityHonkT -= dt;
+      if (this.cityHonkT <= 0) {
+        this.honk(0, 0, 'distant');
+        this.cityHonkT = (f.night ? 10 : 5) + Math.random() * (f.night ? 25 : 14);
+      }
+    }
 
     // ---- beach
     const beach = f.track === 'beach';
