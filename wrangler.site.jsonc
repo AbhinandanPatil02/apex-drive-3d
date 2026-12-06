@@ -1,0 +1,8 @@
+{
+  // Apex Drive 3D game site: static files from dist/ (Cloudflare Workers static assets, the successor of Pages).
+  // Build first with VITE_SERVER_URL pointing at the multiplayer Worker (see README, Deploy).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "apex-drive-3d",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./dist", "not_found_handling": "single-page-application" }
+}

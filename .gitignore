@@ -10,3 +10,6 @@ playwright-report/
 test-shots
 dist-prod/
 test-results-prod/
+__pycache__/
+*.pyc
+blender/logs/

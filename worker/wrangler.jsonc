@@ -8,6 +8,6 @@
     "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
-  "vars": { "ALLOWED_ORIGINS": "" },
+  "vars": { "ALLOWED_ORIGINS": "https://apex-drive-3d.mrsinchan002.workers.dev" },
   "observability": { "enabled": true }
 }
