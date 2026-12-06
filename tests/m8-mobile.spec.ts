@@ -111,8 +111,19 @@ for (const { name, d } of PHONES) {
       await expect(page.getByTestId('pm-close')).toBeVisible();
       await page.locator('.pm nav button', { hasText: 'Graphics' }).tap();
       await page.screenshot({ path: `test-shots/m8-${name.replace(' ', '')}-pause.png` });
+      // frame-rate cap: phones default to an even 60; picking 30 really renders at ~30
+      const cap = await page.evaluate(() => JSON.parse(localStorage.getItem('apex-drive-3d.settings.v2') ?? '{}').frameCap);
+      expect(cap ?? 60, 'phones default to a 60 fps cap').toBe(60);
+      await page.getByTestId('pm-framecap').getByRole('button', { name: '30' }).tap();
       await page.getByTestId('pm-close').tap();
       await expect(page.locator('.pm')).toBeHidden();
+      const frames = () => page.evaluate(() => (window as unknown as { __apex: { frames: () => number } }).__apex.frames());
+      const f0 = await frames();
+      await page.waitForTimeout(2000);
+      const fps30 = ((await frames()) - f0) / 2;
+      console.log(name, 'fps with 30 cap', fps30);
+      expect(fps30).toBeGreaterThan(22);
+      expect(fps30).toBeLessThan(36);
       expect(problems, problems.join('\n')).toEqual([]);
     } finally {
       await ctx.close();

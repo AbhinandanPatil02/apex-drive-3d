@@ -9,6 +9,9 @@ export interface Settings {
   resolutionScale: number;
   shadows: ShadowQuality;
   showFps: boolean;
+  /** frame-rate cap: 30 / 60, 0 = as fast as the screen allows. Phones default to 60: an even 60 looks smoother
+   *  than 60–100 swinging on a 120 Hz screen, and the phone stays cooler (no thermal slow-down later). */
+  frameCap: number;
   /** chase camera distance multiplier */
   cameraDistance: number;
   /** chase camera height multiplier */
@@ -55,6 +58,11 @@ export function isMobile() {
   return typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
 }
 
+/** A preset's values for this device: phones keep 100% resolution (their pixel cap already keeps it affordable). */
+export function presetValues(q: Quality) {
+  return { ...QUALITY_PRESETS[q], ...(isMobile() ? { resolutionScale: 1 } : {}) };
+}
+
 export function defaultSettings(): Settings {
   // first run: Low on mobile, Medium on desktop (brief §10)
   const quality: Quality = isMobile() ? 'low' : 'medium';
@@ -63,6 +71,7 @@ export function defaultSettings(): Settings {
     ...QUALITY_PRESETS[quality],
     ...(isMobile() ? { resolutionScale: 1 } : {}), // phones: full resolution (the cap above keeps it affordable)
     showFps: false,
+    frameCap: isMobile() ? 60 : 0,
     cameraDistance: 1,
     cameraHeight: 1,
     cameraSensitivity: 1,
@@ -99,6 +108,7 @@ export function loadSettings(): Settings {
     out.sfxVolume = clamp(out.sfxVolume, 0, 1, d.sfxVolume);
     out.muted = !!out.muted;
     out.showFps = !!out.showFps;
+    if (![0, 30, 60].includes(out.frameCap)) out.frameCap = d.frameCap;
     return out;
   } catch {
     return d;

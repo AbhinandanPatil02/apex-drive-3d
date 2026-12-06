@@ -1,5 +1,5 @@
 import { DEFAULT_BINDINGS, type Action } from '../controls/Keyboard.ts';
-import { QUALITY_PRESETS, type Quality, type Settings, type ShadowQuality } from '../config/settings.ts';
+import { presetValues, type Quality, type Settings, type ShadowQuality } from '../config/settings.ts';
 import { CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '../camera/CameraRig.ts';
 
 export interface PauseMenuHooks {
@@ -240,7 +240,7 @@ export class PauseMenu {
     const S = this.settings;
     this.seg<Quality>(s, 'Quality preset', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], S.quality, (q) => {
       S.quality = q;
-      Object.assign(S, QUALITY_PRESETS[q]);
+      Object.assign(S, presetValues(q));
       this.hooks.changed(S, 'graphics');
       this.renderGraphics(); // preset updates the other rows
     }, 'pm-quality');
@@ -252,6 +252,10 @@ export class PauseMenu {
       S.resolutionScale = v;
       this.hooks.changed(S, 'graphics');
     }, 'pm-res');
+    this.seg<string>(s, 'Frame rate', [['30', '30'], ['60', '60'], ['0', 'Unlimited']], String(S.frameCap), (v) => {
+      S.frameCap = Number(v);
+      this.hooks.changed(S, 'graphics');
+    }, 'pm-framecap');
     this.toggle(s, 'FPS counter', S.showFps, (v) => { S.showFps = v; this.hooks.changed(S, 'graphics'); }, 'pm-fps');
   }
 

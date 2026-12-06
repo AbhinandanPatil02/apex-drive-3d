@@ -403,6 +403,8 @@ export class Game {
    * the canvas (reallocates GPU buffers), so it changes rarely and in steps.
    */
   private goodWindows = 0;
+  /** rendered frames (tests: frame-rate cap) */
+  private frameCount = 0;
   private adaptResolution(dt: number) {
     const w = this.fpsWindow;
     w.t += dt;
@@ -504,6 +506,11 @@ export class Game {
   }
 
   private frame = (now: number) => {
+    // frame-rate cap: skip screen refreshes until the next frame is due (on a 120 Hz phone at 60: every other
+    // refresh, evenly). 2 ms slack absorbs timestamp jitter. Skipped refreshes do no work at all.
+    const cap = this.settings.frameCap;
+    if (cap > 0 && now - this.last < 1000 / cap - 2) return;
+    this.frameCount++;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     if (GFX.adaptive && !this.paused) this.adaptResolution(dt);
@@ -633,6 +640,7 @@ export class Game {
         };
       },
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
+      frames: () => this.frameCount,
       gpu: () => ({ programs: this.renderer.info.programs?.length ?? 0, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, pixelRatio: this.renderer.getPixelRatio() }),
       scenery: () => this.track.view?.stats() ?? {},
       setTime: (t: TimeOfDay) => this.setTimeOfDay(t),
