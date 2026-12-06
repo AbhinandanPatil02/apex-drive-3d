@@ -255,7 +255,7 @@ export function applySand(mat: THREE.MeshStandardMaterial, c: Coast) {
   float n = cNoise(vCoastW.xz * 0.08) * 10.0 + cNoise(vCoastW.xz * 0.5) * 2.5;
   float sand = smoothstep(${(-c.beach - 10).toFixed(1)}, ${(-c.beach + 2).toFixed(1)}, s + n - 6.0);
   float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-  vec3 dry = vec3(0.8, 0.69, 0.5) * (0.78 + 0.4 * lum) * (0.92 + 0.16 * cNoise(vCoastW.xz * 1.7));
+  vec3 dry = vec3(0.8, 0.64, 0.42) * (0.8 + 0.3 * lum) * (0.92 + 0.16 * cNoise(vCoastW.xz * 1.7));
   // wet band at the waterline, darker seabed under the water
   float wet = smoothstep(-9.0, 2.0, s + 2.0 * cNoise(vCoastW.xz * 0.3));
   vec3 sandCol = mix(dry, vec3(0.5, 0.42, 0.31) * (0.9 + 0.3 * lum), wet);
@@ -269,7 +269,7 @@ export function applySand(mat: THREE.MeshStandardMaterial, c: Coast) {
   roughnessFactor = mix(roughnessFactor, mix(0.95, 0.5, smoothstep(-6.0, 3.0, s2)), smoothstep(${(-c.beach - 6).toFixed(1)}, ${(-c.beach + 4).toFixed(1)}, s2));
 }`);
   };
-  mat.customProgramCacheKey = () => 'coast-sand-v2';
+  mat.customProgramCacheKey = () => 'coast-sand-v3';
   mat.needsUpdate = true;
 }
 
