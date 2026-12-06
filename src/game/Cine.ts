@@ -13,6 +13,9 @@
 //   time('day' | 'night'), lights(id, { head })
 //   paint(id, swatchIndex | null)            car-select swatch (null = the car's own default)
 //   roof(id, 0 | 1, animate = true)          convertible top: 0 open .. 1 closed (sports car only)
+//   beams(k, spot = 1)                       hero headlight glow cones x k (0 = off) and its spot lights x spot
+//                                            (looking into the lights from close by: e.g. beams(0, 0.25))
+//   fill(intensity, colour?)                 soft light travelling with the camera (night shots; 0 = off)
 //   shot(ms?, type = 'image/png', quality?)  step one frame and return the canvas as a data URL (same task)
 import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
@@ -35,6 +38,8 @@ export interface CineHost {
   /** advance the game by exactly `ms` and render one frame */
   frame: (ms: number) => void;
   setTime: (t: 'day' | 'night') => void;
+  /** scale the hero's soft headlight beam cones (0 = off; the light on the road stays) */
+  beams: (k: number, spot?: number) => void;
   heroLights: (head: number) => void;
   /** HUD / overlays to hide */
   container: HTMLElement;
@@ -61,6 +66,16 @@ const blankInput = (): DriveInput => ({ throttle: 0, brake: 0, steer: 0, handbra
 
 export class Cine {
   private cars = new Map<string, Entry>();
+  private fill: THREE.PointLight | null = null;
+  private setFill(intensity: number, color: number) {
+    if (!this.fill) {
+      // created once (adding a light recompiles shaders); off = intensity 0
+      this.fill = new THREE.PointLight(color, 0, 40, 2);
+      this.h.scene.add(this.fill);
+    }
+    this.fill.color.setHex(color);
+    this.fill.intensity = intensity;
+  }
   private cam: { pos: THREE.Vector3; look: THREE.Vector3; fov: number; roll: number } | null = null;
 
   constructor(private h: CineHost) {
@@ -96,6 +111,8 @@ export class Cine {
         if (animate) m.roofTo(t);
         else m.setRoof(t);
       },
+      beams: (k: number, spot = 1) => this.h.beams(k, spot),
+      fill: (intensity: number, color = 0xffe6cc) => this.setFill(intensity, color),
       shot: (ms = 1000 / 60, type = 'image/png', quality?: number) => {
         this.h.frame(ms);
         return this.h.canvas.toDataURL(type, quality);
@@ -228,9 +245,25 @@ export class Cine {
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();
+    // the fill rides 1.5 m above the lens, a little behind it
+    if (this.fill) this.fill.position.copy(cam.position).add(new THREE.Vector3(0, 1.5, 0)).addScaledVector(cam.getWorldDirection(new THREE.Vector3()), -1);
   }
 
   // ---------------------------------------------------------------- autopilot
+  /** mean distance between road samples (m) */
+  private spacingCache = new Map<unknown, number>();
+  private spacing(road: TrackLayout['roads'][number]) {
+    let v = this.spacingCache.get(road);
+    if (v == null) {
+      const s = road.samples;
+      let d = 0;
+      for (let i = 1; i < s.length; i++) d += Math.hypot(s[i].x - s[i - 1].x, s[i].z - s[i - 1].z);
+      v = d / Math.max(1, s.length - 1);
+      this.spacingCache.set(road, v);
+    }
+    return v;
+  }
+
   private nearestIndex(roadIdx: number, x: number, z: number, around: number) {
     const s = this.h.layout.roads[roadIdx].samples;
     const n = s.length;
@@ -290,8 +323,8 @@ export class Cine {
       const b = road.heading(at(k + 12));
       const turn = Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
       if (turn > 1e-3) {
-        const radius = 12 / turn;
-        const vmax = Math.sqrt(7 * radius);
+        const radius = (12 * this.spacing(road)) / turn;
+        const vmax = Math.sqrt(8.5 * radius);
         // reachable by braking (~6 m/s^2) over the distance k
         target = Math.min(target, Math.sqrt(vmax * vmax + 2 * 6 * k));
       }

@@ -212,19 +212,24 @@ export class Lighting {
     return this.coneMat;
   }
 
+  /** cinematic: scales the soft beam cones (0 hides them; the real spot lights stay) */
+  beamScale = 1;
+  /** cinematic: scales the headlight spot lights */
+  spotScale = 1;
+
   setHeadlights(level: number) {
     this.headLevel = level;
     if (this.coneMat) {
       // beams read at night; in daylight they would only wash the view out
       const night = this.preset === 'night' ? 1 : 0;
-      this.coneMat.uniforms.uIntensity.value = (level === 0 ? 0 : level === 1 ? 0.09 : 0.13) * night;
+      this.coneMat.uniforms.uIntensity.value = (level === 0 ? 0 : level === 1 ? 0.09 : 0.13) * night * this.beamScale;
       for (const c of this.cones) c.visible = this.coneMat.uniforms.uIntensity.value > 0;
     }
     for (const s of this.headlights) {
       // phones by day: no real spot lights at all (every lit pixel of every material would evaluate two spots);
       // toggling visibility changes the shader light count, so this only flips with day / night
       if (!GFX.daySpotlights) s.visible = this.preset === 'night';
-      s.intensity = level === 0 ? 0 : level === 1 ? 260 : 520;
+      s.intensity = (level === 0 ? 0 : level === 1 ? 260 : 520) * this.spotScale;
       s.angle = level === 2 ? 0.38 : 0.5;
       s.distance = level === 2 ? 190 : 110;
       s.target.position.y = level === 2 ? 0.4 : -0.3;

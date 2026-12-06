@@ -427,6 +427,11 @@ export class Game {
           this.frame(this.cineNow);
         },
         setTime: (t) => this.setTimeOfDay(t),
+        beams: (k, spot = 1) => {
+          this.lighting.beamScale = k;
+          this.lighting.spotScale = spot;
+          this.lighting.setHeadlights(this.lights.head);
+        },
         heroLights: (head) => {
           this.lights.head = head;
         },
