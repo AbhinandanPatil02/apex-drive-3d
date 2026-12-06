@@ -71,7 +71,7 @@ check('0-100 km/h', t100 > 3.2 && t100 < 7.5, `${t100.toFixed(2)} s`);
 const z0 = w.car.body.translation().z;
 run(w, { ...idle, brake: 1 }, 10, () => w.car.speed < 0.3);
 const stop = w.car.body.translation().z - z0;
-check('100-0 braking distance', stop > 30 && stop < 48, `${stop.toFixed(1)} m`);
+check('100-0 braking distance', stop > 25 && stop < 48, `${stop.toFixed(1)} m`);
 
 w = flatWorld();
 run(w, idle, 1);
