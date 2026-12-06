@@ -14,7 +14,7 @@ async function touches(cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touc
 }
 
 for (const dev of [{ name: 'pixel', w: 915, h: 412 }, { name: 'iphone', w: 844, h: 390 }]) {
-  test(`touch controls (${dev.name} landscape): multi-touch steer + gas, slide steer, toggles, 56 px targets`, async ({ browser }) => {
+  test(`touch controls (${dev.name} landscape): multi-touch steer + gas, slide steer, toggles, >= 36 px targets`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: dev.w, height: dev.h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     const page = await ctx.newPage();
     const problems: string[] = [];
@@ -23,10 +23,11 @@ for (const dev of [{ name: 'pixel', w: 915, h: 412 }, { name: 'iphone', w: 844, 
     await expect(page.locator('.tc.on')).toBeVisible();
     const t = () => page.evaluate(() => (window as unknown as { __touch: T }).__touch.down());
 
-    // every button is a >= 56 px target
+    // every button is a >= 36 px target (compact on request so the car stays visible; ~9.5 mm on a phone)
     for (const b of await page.locator('.tc button').all()) {
-      const r = (await b.boundingBox())!;
-      expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(56);
+      const r = await b.boundingBox();
+      if (!r) continue; // hidden (e.g. the portrait-only "Play in landscape" button)
+      expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(36);
     }
 
     const cdp = await ctx.newCDPSession(page);
