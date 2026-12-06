@@ -1,6 +1,6 @@
 # Apex Drive 3D — Progress
 
-Overall: **M0–M8 done** (~90% of total work). Remaining: M9 deployment (~2–3 h), which needs your Cloudflare + GitHub logins.
+Overall: **M0–M9 done.** Live at https://apex-drive-3d.mrsinchan002.workers.dev · code on https://github.com/AbhinandanPatil02/apex-drive-3d
 
 | # | Milestone | Status | Est. effort |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Overall: **M0–M8 done** (~90% of total work). Remaining: M9 deployment (~2–3
 | M6 | Multiplayer (Worker + Durable Object) | ✅ Done 2026-12-06 (ffce252), local wrangler dev | — |
 | M7 | Racing (server-validated) | ✅ Done 2026-12-06 (4dbda09), local wrangler dev | — |
 | M8 | Mobile + optimisation (LOD, KTX2, budgets) | ✅ Done 2026-12-06 | — |
-| M9 | Deployment (needs your Cloudflare + GitHub logins) | ⬜ | 2–3 h + your time |
+| M9 | Deployment | ✅ Live 2026-12-06 | — |
 
 ## M0 — Machine check & setup ✅
 **Machine**
@@ -297,6 +297,17 @@ the drawn road (a5d3abb); lamp pools draped on the ground instead of a flat shee
   before, the setting only controlled CORS headers.
 - Note: the main JS chunk is 5.3 MB minified (Rapier's WASM is inlined by `rapier3d-compat`); it compresses well
   over HTTP and is inside the 40 MB first-download budget, but it is the first thing to split if load time matters.
+
+## M9 — Deployment ✅ (2026-12-06)
+- Cloudflare Pages is now part of Workers (`wrangler pages project create` delegates and fails), so the site is a
+  Worker with static assets: `wrangler.site.jsonc` → https://apex-drive-3d.mrsinchan002.workers.dev.
+- Multiplayer server: `worker/wrangler.jsonc` → https://apex-drive-3d-server.mrsinchan002.workers.dev,
+  `ALLOWED_ORIGINS` = the site (other origins get 403, checked live).
+- Deploy: `VITE_SERVER_URL=https://apex-drive-3d-server.mrsinchan002.workers.dev npm run build`, then
+  `wrangler deploy --config wrangler.site.jsonc` (and `--config worker/wrangler.jsonc` for server changes).
+- GitHub: https://github.com/AbhinandanPatil02/apex-drive-3d (origin/main). No auto-deploy Action yet.
+- Phones: the first tap requests fullscreen + landscape lock, and the rotate prompt has a "Play in landscape" button,
+  because with auto-rotate off the player was stuck on the prompt (Android Chrome; iOS Safari can't lock orientation).
 
 ## Known issues / notes
 - Editing files: do not round-trip text through PowerShell 5.1 `Get-Content` without `-Encoding UTF8` (it mangled a `·`).
