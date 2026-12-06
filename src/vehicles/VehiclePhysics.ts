@@ -23,6 +23,8 @@ export interface SurfaceInfo {
 export type SurfaceFn = (x: number, z: number) => SurfaceInfo;
 
 const DEFAULT_SURFACE: SurfaceInfo = { id: 'asphalt', grip: 1, rolling: 0.013, rough: 0 };
+/** extra deceleration (m/s^2) when braking at full steering lock; see the resistive-forces block */
+const TURN_BRAKE_DECEL = 9;
 
 export const WHEEL_NAMES = ['FL', 'FR', 'RL', 'RR'] as const;
 
@@ -348,8 +350,16 @@ export class VehiclePhysics {
       this.wheelSurfaces[i] = s.id;
       const baseGrip = i < 2 ? cfg.tyres.gripFront : input.handbrake ? cfg.tyres.handbrakeGripRear : cfg.tyres.gripRear;
       this.ctrl.setWheelFrictionSlip(i, baseGrip * s.grip);
-      this.ctrl.setWheelEngineForce(i, f[i]);
-      this.ctrl.setWheelBrake(i, brakeF[i] * dt);
+      // Rapier ignores a wheel's brake while it has any engine force, so on a braking wheel the (negative)
+      // engine-braking force is folded into the brake instead; otherwise driven wheels would never brake.
+      let engine = f[i];
+      let brakeI = brakeF[i];
+      if (brakeI > 0 && engine <= 0) {
+        brakeI += -engine;
+        engine = 0;
+      }
+      this.ctrl.setWheelEngineForce(i, engine);
+      this.ctrl.setWheelBrake(i, brakeI * dt);
       this.ctrl.setWheelSteering(i, i < 2 ? this.steerAngle : 0);
     }
     this.roughness = rough / 4;
@@ -370,6 +380,14 @@ export class VehiclePhysics {
       const scrub = cfg.tyres.scrub * aLat * (0.5 + 0.5 * Math.min(1, aLat / 9.81)) +
         cfg.tyres.steerDrag * Math.abs(this.steerAngle) * Math.min(absSpeed, 30);
       if (this.ctrl.wheelIsInContact(0) || this.ctrl.wheelIsInContact(1)) decelForce += scrub * cfg.mass * Math.min(1, absSpeed / 3);
+      // braking while steering: the yaw assist saturates the tyres sideways and Rapier then scales the brake
+      // impulse down to almost nothing, so the car slid on with barely any braking. Restore most of the
+      // straight-line deceleration here (less on grass).
+      if (brake > 0.05 && this.gear >= 0 && this.speed > 1 && this.ctrl.wheelIsInContact(0) && this.ctrl.wheelIsInContact(1)) {
+        const turning = Math.min(1, Math.abs(this.steerInput) * 2);
+        const grip = 1 - 0.45 * (this.offroadWheels / 4);
+        decelForce += cfg.mass * TURN_BRAKE_DECEL * brake * turning * grip;
+      }
       // never reverse the car's direction from resistance alone
       const maxImpulse = cfg.mass * hmag;
       const imp = Math.min(decelForce * dt, maxImpulse * 0.5);
