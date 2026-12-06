@@ -347,6 +347,7 @@ export class Game {
       this.traffic = await Traffic.create(RAPIER, this.world, getCityPlan(), {
         race: !!this.net,
         max: this.settings.quality === 'low' ? 20 : 40,
+        detailed: this.settings.quality !== 'low',
       });
       this.scene.add(this.traffic.group);
     }
@@ -668,6 +669,12 @@ export class Game {
   private updateWorldAudio(dt: number, now: number, speed: number) {
     const wa = this.worldAudio;
     wa.attach(this.audio.output);
+    // drain traffic events every frame (sounds are skipped until audio has started)
+    const tr = this.traffic;
+    if (tr) {
+      if (!tr.onHit) tr.onHit = (x, z, kmh) => wa.hit(x, z, kmh);
+      for (const h of tr.takeHonks()) wa.honk(h.x, h.z, h.kind);
+    }
     if (!wa.attached) return;
     const c = this.car.renderPos;
     const cam = this.camera.position;

@@ -201,8 +201,11 @@ export class Traffic {
   /** called when the player hits a traffic car (world position, impact speed km/h) */
   onHit: ((x: number, z: number, impactKmh: number) => void) | null = null;
 
-  static async create(R: Rapier, world: RAPIER_NS.World, plan: CityPlan, opts: { race: boolean; max: number }) {
-    const scene = await loadGltfScene('assets/models/env/city_props.glb');
+  /** detailed: Medium / High use the detailed traffic kit (traffic.glb, C2); Low keeps the lean city-kit cars. */
+  static async create(R: Rapier, world: RAPIER_NS.World, plan: CityPlan, opts: { race: boolean; max: number; detailed?: boolean }) {
+    let scene: THREE.Object3D | null = null;
+    if (opts.detailed) scene = await loadGltfScene('assets/models/env/traffic.glb').catch(() => null);
+    if (!scene || !TYPES.every((n) => scene!.getObjectByName(n))) scene = await loadGltfScene('assets/models/env/city_props.glb');
     const parts = new Map<TypeName, Part>();
     for (const name of TYPES) {
       const node = scene.getObjectByName(name);
