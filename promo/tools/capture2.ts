@@ -35,6 +35,7 @@ const SHOTS: Shot[] = [
   { name: 'beach_night_chase', track: 'beach', time: 'night', car: 'muscle', cam: 'chaseClose', t: 0.3, secs: 9, boost: true, warm: 5 },
   { name: 'beach_day_pier', track: 'beach', time: 'day', car: 'sports', cam: 'chaseFar', t: 0.06, secs: 9, boost: true, warm: 2 },
   { name: 'beach_night_lighthouse', track: 'beach', time: 'night', car: 'supercar', cam: 'chaseClose', t: 0.16, secs: 9, boost: true, warm: 3 },
+  { name: 'valley_day_crowd', track: 'valley', time: 'day', car: 'sports', cam: 'chaseFar', t: 0.965, secs: 9, boost: true, warm: 1.5 },
   { name: 'city_day_cockpit', track: 'city', time: 'day', car: 'sedan', cam: 'cockpit', t: 0.3, secs: 8, warm: 5, maxKmh: 150, hud: true },
 ];
 
@@ -191,7 +192,7 @@ async function capture(shot: Shot) {
   ff.stdin.end();
   await new Promise((res) => ff.on('close', res));
   const st = await page.evaluate(() => (window as any).__apex.state());
-  console.log(`  ${out}: ${total} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s, speed ${Math.min(...speeds).toFixed(0)}-${Math.max(...speeds).toFixed(0)} km/h, cam ${st.camera}, offroad ${st.offroad}`);
+  console.log(`  ${out}: ${total} frames in ${((Date.now() - t0) / 1000).toFixed(0)} s, speed ${Math.min(...speeds).toFixed(0)}-${Math.max(...speeds).toFixed(0)} km/h, cam ${st.camera}, offroad ${st.offroad}, crash ${st.crash.toFixed(2)}, traffic hit ${(await page.evaluate(() => (window as any).__apex.traffic?.() ?? [])).filter((c: any) => c.crashed).length}`);
   await browser.close();
 }
 
