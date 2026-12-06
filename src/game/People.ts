@@ -46,6 +46,7 @@ export class People {
   private readonly aHair: THREE.InstancedBufferAttribute;
   private readonly aAnim: THREE.InstancedBufferAttribute;
   private readonly heightAt: (x: number, z: number) => number;
+  private readonly layout: TrackLayout;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
@@ -108,6 +109,7 @@ export class People {
   private constructor(geometry: THREE.BufferGeometry, L: TrackLayout, scenery: Placement[], plan: CityPlan | undefined, quality: 'low' | 'medium' | 'high') {
     this.group.name = 'People';
     this.heightAt = (x, z) => L.heightAt(x, z);
+    this.layout = L;
     this.cap = quality === 'low' ? 28 : quality === 'medium' ? 90 : 160;
     this.radius = quality === 'low' ? 90 : 150;
     this.spots = peopleSpots(L, scenery, plan);
@@ -152,6 +154,19 @@ export class People {
 
   get total() {
     return this.people.length;
+  }
+
+  /** Fans' eye positions (1.6 m up) and facing, nearest to (x, z) first: crowd point-of-view camera spots. */
+  eyeSpots(x: number, z: number, n: number) {
+    return this.spots.spectators
+      .filter((s) => s.fan)
+      .map((s) => ({ x: s.x, y: s.y + 1.6, z: s.z, yaw: s.yaw, d: Math.hypot(s.x - x, s.z - z) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, n)
+      .map((s) => {
+        const near = this.layout.nearest(s.x, s.z);
+        return { x: s.x, y: s.y, z: s.z, yaw: s.yaw, road: near?.road ?? 0, t: near?.t ?? 0, roadDist: near?.dist ?? 0 };
+      });
   }
 
   /** 0..1: how many spectators are within ~45 m (for crowd audio). */

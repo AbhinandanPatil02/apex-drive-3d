@@ -72,6 +72,8 @@ export class CarModel {
   private sideGlassY = 0;
   roofTarget = 0; // 0 closed, 1 open
   roofOpen = 0; // animated 0..1
+  private readonly paintMats: THREE.MeshPhysicalMaterial[] = [];
+  private defaultPaint?: PaintSpec;
 
   static async create(url: string, paint?: PaintSpec) {
     const src = await loadGltfScene(url);
@@ -79,6 +81,7 @@ export class CarModel {
   }
 
   private constructor(scene: THREE.Group, paint?: PaintSpec) {
+    this.defaultPaint = paint;
     this.root.name = 'Car';
     this.root.add(scene);
     const byName = new Map<string, THREE.Object3D>();
@@ -184,7 +187,9 @@ export class CarModel {
       mat.metalness = 0;
       mat.envMapIntensity = 1.4;
     } else if (name === 'MAT_Paint') {
-      return mattePaint(mat, paint);
+      const pm = mattePaint(mat, paint);
+      this.paintMats.push(pm);
+      return pm;
     } else if (name.startsWith('MAT_Light_')) {
       mat.emissiveIntensity = 0;
       mat.toneMapped = true;
@@ -238,6 +243,26 @@ export class CarModel {
     }
   }
 
+  /** Repaint in place (cinematic colour cycles); undefined = this car's own default paint. */
+  setPaint(paint?: PaintSpec) {
+    const ref = mattePaint(new THREE.MeshStandardMaterial(), paint ?? this.defaultPaint);
+    for (const m of this.paintMats) {
+      m.color.copy(ref.color);
+      m.metalness = ref.metalness;
+      m.roughness = ref.roughness;
+      m.clearcoat = ref.clearcoat;
+      m.clearcoatRoughness = ref.clearcoatRoughness;
+      m.specularIntensity = ref.specularIntensity;
+      m.envMapIntensity = ref.envMapIntensity;
+    }
+    ref.dispose();
+  }
+
+  /** Animate the top towards open (1) or closed (0) at the normal rate. */
+  roofTo(target: 0 | 1) {
+    this.roofTarget = target;
+  }
+
   get hasRoof() {
     return !!this.roof;
   }
@@ -259,7 +284,18 @@ export class CarModel {
     if (d === 0) return;
     const stepT = dt / ROOF_TIME;
     this.roofOpen = Math.abs(d) <= stepT ? this.roofTarget : this.roofOpen + Math.sign(d) * stepT;
-    const t = this.roofOpen;
+    this.poseRoof(this.roofOpen);
+  }
+
+  /** Pose the top directly (0 closed .. 1 open), e.g. frame by frame in cinematic renders. */
+  setRoof(t: number) {
+    if (!this.roof) return;
+    this.roofOpen = this.roofTarget = Math.min(1, Math.max(0, t));
+    this.poseRoof(this.roofOpen);
+  }
+
+  private poseRoof(t: number) {
+    if (!this.roof) return;
     if (this.sideGlass) this.sideGlass.position.y = this.sideGlassY - SIDE_GLASS_DROP * ease(0, 0.3, t);
     const r = ease(0.2, 1, t);
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -ROOF_FOLD_ANGLE * r);

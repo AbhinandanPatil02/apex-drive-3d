@@ -14,7 +14,9 @@ import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { createWorld, type DriveWorld } from './worlds.ts';
 import { Traffic } from './Traffic.ts';
 import { Wildlife } from './Wildlife.ts';
+import { Cine } from './Cine.ts';
 import { People } from './People.ts';
+import { SWATCHES } from '../ui/CarSelect.ts';
 import { getCityPlan } from '../config/tracks.ts';
 import type { TrackId } from '../config/tracks.ts';
 import { Hud } from '../ui/Hud.ts';
@@ -48,6 +50,9 @@ export class Game {
   private traffic?: Traffic;
   /** birds + aircraft (C2) */
   private wildlife?: Wildlife;
+  /** ?cine: scripted, deterministic frames for the promo reel (C2) */
+  private cine?: Cine;
+  private cineNow = 0;
   private people?: People;
   /** crowd / city / beach / birds / planes ambience (shares CarAudio's context) */
   private worldAudio = new WorldAudio();
@@ -410,10 +415,30 @@ export class Game {
     this.car.model.setLights(this.lights);
     this.lighting.setHeadlights(this.lights.head);
     this.renderer.domElement.focus();
+    if (new URLSearchParams(location.search).has('cine')) {
+      this.cine = new Cine({
+        R: RAPIER, world: this.world, scene: this.scene, camera: this.camera, layout: this.track.layout,
+        hero: this.car, heroCfg: this.carCfg, heroInput: this.input,
+        frame: (ms) => {
+          this.cineNow += ms;
+          this.frame(this.cineNow);
+        },
+        setTime: (t) => this.setTimeOfDay(t),
+        heroLights: (head) => {
+          this.lights.head = head;
+        },
+        container: this.container, canvas: this.renderer.domElement,
+      });
+    }
     this.exposeDebugHandle();
   }
 
   start() {
+    if (this.cine) {
+      // no real-time loop: frames come from __apex.cine.step(ms)
+      this.last = this.cineNow = 0;
+      return;
+    }
     this.last = performance.now();
     this.renderer.setAnimationLoop(this.frame);
     this.net?.loaded();
@@ -545,7 +570,7 @@ export class Game {
     // frame-rate cap: skip screen refreshes until the next frame is due (on a 120 Hz phone at 60: every other
     // refresh, evenly). 2 ms slack absorbs timestamp jitter. Skipped refreshes do no work at all.
     const cap = this.settings.frameCap;
-    if (cap > 0 && now - this.last < 1000 / cap - 2) return;
+    if (!this.cine && cap > 0 && now - this.last < 1000 / cap - 2) return;
     this.frameCount++;
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -560,7 +585,7 @@ export class Game {
       // online: the race goes on behind the menu; the car just coasts to a stop
       for (const { action } of this.keys.takePresses()) if (action === 'pause') this.setPaused(false);
       Object.assign(this.input, { throttle: 0, brake: 0.6, steer: 0, handbrake: false, boost: false });
-    } else this.readInput(dt);
+    } else if (!this.cine) this.readInput(dt);
     if (this.net?.me?.race?.finished || this.results) Object.assign(this.input, { throttle: 0, brake: 0.5, steer: 0, handbrake: false, boost: false });
     if (this.countdown()) Object.assign(this.input, { throttle: 0, brake: 1, steer: this.input.steer, handbrake: true, boost: false });
     if (this.traffic) {
@@ -577,6 +602,7 @@ export class Game {
     this.acc += dt;
     const p = this.car.physics;
     while (this.acc >= STEP) {
+      this.cine?.fixedStep(STEP);
       this.car.fixedStep(STEP, this.input);
       this.world.step(this.events);
       this.events.drainContactForceEvents((e) => {
@@ -585,9 +611,11 @@ export class Game {
         }
       });
       this.car.capture();
+      this.cine?.capture();
       this.acc -= STEP;
     }
     this.car.render(this.acc / STEP);
+    this.cine?.render(this.acc / STEP);
     if (this.net) {
       this.sendAcc += dt;
       if (this.sendAcc >= 1 / STATE_HZ) {
@@ -623,6 +651,7 @@ export class Game {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
     });
+    this.cine?.applyCamera();
     this.lighting.follow(this.car.renderPos);
     this.track.update(dt, this.camera.position);
     this.crashFlash.style.opacity = String(Math.min(1, p.crash * 1.2));
@@ -732,6 +761,19 @@ export class Game {
       /** test helper: drop the network connection (the client reconnects with its token) */
       dropNet: () => this.net?.dropForTest(),
       /** test helper: place the car at a pose (used to set up crash/off-road scenarios) */
+      /** cinematic: pose the convertible top (0 closed .. 1 open); returns false if this car has no roof */
+      roof: (t: number) => {
+        this.car.model.setRoof(t);
+        return this.car.model.hasRoof;
+      },
+      /** cinematic: animate the top open (1) / closed (0) at the normal rate */
+      roofTo: (target: 0 | 1) => this.car.model.roofTo(target),
+      /** cinematic: the car-select paint swatches (index 0 = the car's own default paint) */
+      paints: () => SWATCHES.map((w) => ({ name: w.name, color: w.paint ? '#' + w.paint.color.toString(16).padStart(6, '0') : null })),
+      /** cinematic: repaint the player car with swatch `i` */
+      paint: (i: number) => this.car.model.setPaint(SWATCHES[i]?.paint),
+      /** cinematic: spectators' eye points facing the track (crowd-POV shots), nearest to (x, z) first */
+      crowdSpots: (x = 0, z = 0, n = 20) => this.people?.eyeSpots(x, z, n) ?? [],
       teleport: (x: number, z: number, yaw: number) => {
         this.car.reset(new THREE.Vector3(x, this.track.layout.heightAt(x, z) + 0.6, z), yaw);
         this.rig.snap();
