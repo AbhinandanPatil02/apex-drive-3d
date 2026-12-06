@@ -8,6 +8,7 @@ import { buildScenery, type Placement } from './scenery.ts';
 import { SceneryView } from './SceneryView.ts';
 import { buildLampPools } from './lampPools.ts';
 import { applySand, buildPalms, buildSea, coastScenery, palmBoxes, palmSpots } from './beach.ts';
+import { beachProps } from './beachProps.ts';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -35,7 +36,7 @@ export class TestTrack {
     this.group.name = 'World';
     this.layout = new TrackLayout(data);
     const coast = this.layout.data.terrain.coast;
-    this.scenery = coast ? coastScenery(this.layout, buildScenery(this.layout)) : buildScenery(this.layout);
+    this.scenery = coast ? [...coastScenery(this.layout, buildScenery(this.layout)), ...beachProps(this.layout)] : buildScenery(this.layout);
     const palms = coast ? palmSpots(this.layout, this.scenery) : [];
     buildTrackPhysics(R, world, this.layout, this.scenery, palmBoxes(palms));
     this.buildTerrain(anisotropy);
