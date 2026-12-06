@@ -31,6 +31,7 @@ export class ReverseAlarm {
   private step = 0;
   private car = '';
   private out: GainNode | null = null;
+  private meter: AnalyserNode | null = null;
   /** notes scheduled so far and their pitches (tests) */
   played = 0;
   readonly pitches = new Set<number>();
@@ -41,8 +42,11 @@ export class ReverseAlarm {
     const { ctx } = out;
     if (!this.out) {
       this.out = ctx.createGain();
-      this.out.gain.value = 0.22;
+      this.out.gain.value = 0.9; // a real piezo reverse horn cuts through the engine
       this.out.connect(out.bus);
+      this.meter = ctx.createAnalyser();
+      this.meter.fftSize = 1024;
+      this.out.connect(this.meter);
     }
     if (carId !== this.car) {
       this.car = carId;
@@ -79,6 +83,16 @@ export class ReverseAlarm {
     }
   }
 
+  /** RMS of the reverse sound alone (tests) */
+  level() {
+    if (!this.meter) return 0;
+    const buf = new Float32Array(this.meter.fftSize);
+    this.meter.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    return Math.sqrt(sum / buf.length);
+  }
+
   /** piezo buzzer: square wave through a resonant band, a tiny pitch blip at the attack, crisp on/off */
   private piezo(ctx: AudioContext, f: number, t: number, d: number) {
     const o = ctx.createOscillator();
@@ -86,13 +100,14 @@ export class ReverseAlarm {
     o.frequency.setValueAtTime(f * 1.03, t);
     o.frequency.exponentialRampToValueAtTime(f, t + 0.015);
     const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
+    bp.type = 'peaking'; // the buzzer's resonance; harmonics kept so it stays piercing
     bp.frequency.value = f;
-    bp.Q.value = 3;
+    bp.Q.value = 2;
+    bp.gain.value = 6;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(1, t + 0.004);
-    g.gain.setValueAtTime(1, t + d - 0.01);
+    g.gain.linearRampToValueAtTime(0.55, t + 0.004);
+    g.gain.setValueAtTime(0.55, t + d - 0.01);
     g.gain.linearRampToValueAtTime(0, t + d);
     o.connect(bp).connect(g).connect(this.out!);
     o.start(t);

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // Reverse warning: only the van plays its piezo tune; every other car is silent in reverse.
-type S = { gear: number; audio: boolean; reverseAlarm: { notes: number; pitches: number[] } };
+type S = { gear: number; audio: boolean; reverseAlarm: { notes: number; pitches: number[]; level: number } };
 const state = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
 
@@ -17,7 +17,12 @@ for (const car of ['van', 'sedan', 'muscle', 'sports'] as const) {
     expect((await state(page)).reverseAlarm.notes).toBe(0);
     await page.keyboard.down('KeyS');
     await expect.poll(async () => (await state(page)).gear, { timeout: 8000 }).toBeLessThan(0);
-    await page.waitForTimeout(2500);
+    // loudness of the reverse sound itself, sampled through the tune (it has short rests)
+    let loudest = 0;
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(125);
+      loudest = Math.max(loudest, (await state(page)).reverseAlarm.level);
+    }
     await page.keyboard.up('KeyS');
     const s = await state(page);
     console.log(car, JSON.stringify(s.reverseAlarm));
@@ -25,7 +30,11 @@ for (const car of ['van', 'sedan', 'muscle', 'sports'] as const) {
     if (car === 'van') {
       expect(s.reverseAlarm.notes).toBeGreaterThan(3);
       expect(s.reverseAlarm.pitches.length).toBeGreaterThanOrEqual(4); // a tune
-    } else expect(s.reverseAlarm.notes).toBe(0); // no reverse sound
+      expect(loudest).toBeGreaterThan(0.2); // clearly audible over the engine (engine RMS ~0.3)
+    } else {
+      expect(s.reverseAlarm.notes).toBe(0); // no reverse sound
+      expect(loudest).toBe(0);
+    }
     expect(problems, problems.join('\n')).toEqual([]);
   });
 }

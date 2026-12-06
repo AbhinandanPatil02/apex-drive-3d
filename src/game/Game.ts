@@ -750,7 +750,7 @@ export class Game {
           audioLevel: this.audio.level(),
           decel: this.decel,
           brakeFx: this.audio.brakeLevel,
-          reverseAlarm: { notes: this.reverseAlarm.played, pitches: [...this.reverseAlarm.pitches] },
+          reverseAlarm: { notes: this.reverseAlarm.played, pitches: [...this.reverseAlarm.pitches], level: this.reverseAlarm.level() },
           lap: { done: this.laps.lap, next: this.laps.next, gates: this.laps.gates.length, started: this.laps.started, best: this.laps.bestLapMs },
           time: this.lighting.preset,
           paused: this.paused,
