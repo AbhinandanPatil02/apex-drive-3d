@@ -1,7 +1,8 @@
+import { TRACKS } from '../config/tracks.ts';
 import { CARS, CAR_ORDER } from '../config/cars.ts';
 import { NetClient, NetError, type NetStatus } from '../net/NetClient.ts';
 import {
-  cleanNickname, normalizeCode, isValidCode, isCarId, ERROR_TEXT, LAPS_MIN, LAPS_MAX, MAX_PLAYERS, CODE_LENGTH,
+  cleanNickname, normalizeCode, isValidCode, isCarId, ERROR_TEXT, LAPS_MIN, LAPS_MAX, MAX_PLAYERS, CODE_LENGTH, ROOM_TRACKS,
   type CarId, type PlayerInfo, type RoomInfo,
 } from '../../shared/protocol.ts';
 import { CarSelect, SWATCHES, paintFromColor, paintToColor } from './CarSelect.ts';
@@ -357,6 +358,7 @@ class LobbyScreen {
   private roomEls?: {
     list: HTMLUListElement;
     lapsBox: HTMLElement;
+    mapBox: HTMLElement;
     ready: HTMLButtonElement;
     start: HTMLButtonElement;
     hint: HTMLElement;
@@ -394,7 +396,10 @@ class LobbyScreen {
 
     const lapsLab = el('label', undefined, 'Laps');
     const lapsBox = el('div', 'laps');
-    codeP.append(lapsLab, lapsBox);
+    const mapLab = el('label', undefined, 'Map');
+    const mapBox = el('div', 'laps');
+    mapBox.dataset.testid = 'map';
+    codeP.append(lapsLab, lapsBox, mapLab, mapBox);
 
     const playersP = el('section', 'panel');
     playersP.append(el('h2', undefined, 'Players'));
@@ -434,7 +439,7 @@ class LobbyScreen {
     footer.append(leave);
 
     this.root.append(header, this.banner, main, this.err, footer);
-    this.roomEls = { list, lapsBox, ready, start, hint, car };
+    this.roomEls = { list, lapsBox, mapBox, ready, start, hint, car };
     this.renderRoom();
   }
 
@@ -478,6 +483,19 @@ class LobbyScreen {
       b.disabled = !host;
       b.addEventListener('click', () => c.setLaps(n));
       els.lapsBox.append(b);
+    }
+    els.mapBox.replaceChildren();
+    const track = room.track ?? 'valley';
+    for (const id of ROOM_TRACKS) {
+      const b = el('button', id === track ? 'on' : undefined, id === 'city' ? 'City' : 'Hills');
+      b.type = 'button';
+      b.style.minWidth = '64px';
+      b.title = TRACKS[id].name;
+      b.dataset.track = id;
+      b.setAttribute('aria-pressed', String(id === track));
+      b.disabled = !host;
+      b.addEventListener('click', () => c.setTrack(id));
+      els.mapBox.append(b);
     }
 
     els.ready.hidden = host;

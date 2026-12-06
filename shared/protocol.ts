@@ -99,10 +99,19 @@ export interface RaceResult {
   bestLapMs: number | null;
 }
 
+/** maps a room can race on (optional in messages: older clients/servers mean 'valley') */
+export const ROOM_TRACKS = ['valley', 'city'] as const;
+export type RoomTrack = (typeof ROOM_TRACKS)[number];
+export function isRoomTrack(v: unknown): v is RoomTrack {
+  return typeof v === 'string' && (ROOM_TRACKS as readonly string[]).includes(v);
+}
+
 export interface RoomInfo {
   code: string;
   phase: Phase;
   laps: number;
+  /** map; missing = 'valley' */
+  track?: RoomTrack;
   players: PlayerInfo[];
   /** server time (ms) when the countdown ends / the race started; null while waiting for everyone to load */
   startAt: number | null;
@@ -138,6 +147,7 @@ export type ClientMsg =
   | { t: 'ready'; ready: boolean }
   | { t: 'car'; car: CarId; paint: number | null }
   | { t: 'laps'; laps: number } // host only
+  | { t: 'track'; track: RoomTrack } // host only
   | { t: 'start' } // host only
   | { t: 'loaded' } // my game finished loading (countdown waits for everyone)
   | { t: 'state'; s: CarState }

@@ -242,5 +242,56 @@ await sleep(200);
   p2.ws.close(1000);
 }
 
+// ---------------------------------------------------------------- city map: host picks it, server uses the city gates
+{
+  const { readFileSync } = await import('node:fs');
+  const city = JSON.parse(readFileSync(new URL('../shared/cityGates.json', import.meta.url), 'utf8')) as { x: number; z: number; dx: number; dz: number }[];
+  const valley = JSON.parse(readFileSync(new URL('../shared/circuitGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
+  const rc = await create();
+  const p1 = new C(rc), p2 = new C(rc);
+  await p1.hello('Host');
+  await p2.hello('Guest');
+  check('map: new room defaults to the valley', (p1.room?.track ?? 'valley') === 'valley');
+  p2.send({ t: 'track', track: 'city' });
+  check('map: guest cannot change the map', !!(await p2.waitFor((m) => m.t === 'error' && m.code === 'not_host')));
+  p1.send({ t: 'track', track: 'moon' });
+  check('map: unknown map rejected', !!(await p1.waitFor((m) => m.t === 'error' && m.code === 'bad_message')));
+  p1.send({ t: 'track', track: 'city' });
+  await p2.waitFor((m) => m.t === 'room' && m.room.track === 'city');
+  check('map: host sets city, everyone sees it', p2.room?.track === 'city');
+  p1.send({ t: 'laps', laps: 1 });
+  await p1.waitFor((m) => m.t === 'room' && m.room.laps === 1);
+  p1.send({ t: 'start' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'countdown');
+  p1.send({ t: 'loaded' });
+  p2.send({ t: 'loaded' });
+  await p1.waitFor((m) => m.t === 'room' && m.room.phase === 'racing', 8000);
+  const drive = async (who: InstanceType<typeof C>, gates: { x: number; z: number; dx?: number; dz?: number }[], seconds: number) => {
+    const g0 = gates[0];
+    const dx = g0.dx ?? 0, dz = g0.dz ?? 1;
+    const route = [{ x: g0.x - dx * 12, z: g0.z - dz * 12 }, ...gates.map((g) => ({ x: g.x, z: g.z })), { x: g0.x + dx * 6, z: g0.z + dz * 6 }];
+    // densify so no step exceeds the server's 30 m teleport limit
+    const pts: { x: number; z: number }[] = [route[0]];
+    for (let k = 1; k < route.length; k++) {
+      const a = route[k - 1], b = route[k];
+      const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 12);
+      for (let j = 1; j <= n; j++) pts.push({ x: a.x + ((b.x - a.x) * j) / n, z: a.z + ((b.z - a.z) * j) / n });
+    }
+    for (const q of pts) {
+      who.send({ t: 'state', s: [Date.now(), q.x, 0.5, q.z, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] });
+      await sleep((seconds * 1000) / pts.length);
+    }
+  };
+  // the guest follows the valley's gates: none of them are city gates, so no progress
+  await Promise.all([drive(p1, city, 22), drive(p2, valley as { x: number; z: number }[], 3)]);
+  await sleep(400);
+  const r1 = p1.room?.players.find((q) => q.id === p1.you)?.race;
+  const r2 = p1.room?.players.find((q) => q.id === p2.you)?.race;
+  check('map: lap through the city gates counted', !!r1?.finished && (r1?.totalMs ?? 0) > 20000, `lap ${r1?.lap} finished ${r1?.finished} ${r1?.totalMs}`);
+  check('map: valley route earns nothing on the city', (r2?.lap ?? 0) === 0 && !r2?.finished, `lap ${r2?.lap} cp ${r2?.cp}`);
+  p1.ws.close(1000);
+  p2.ws.close(1000);
+}
+
 console.log(failures ? `${failures} FAILED` : 'all multiplayer server checks passed');
 process.exit(failures ? 1 : 0);

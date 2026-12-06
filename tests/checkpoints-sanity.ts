@@ -81,6 +81,11 @@ check('lap under the minimum time rejected', fast.lap === 0 && evs.some((e) => e
   const live = circuitGates(layout);
   const same = baked.length === live.length && baked.every((g, i) => Math.hypot(g.x - live[i].x, g.z - live[i].z) < 0.01);
   check('shared/circuitGates.json matches the track (else: node tools/gen-gates.ts)', same);
+  const { TrackLayout: TL } = await import('../src/game/trackLayout.ts');
+  const { worldData } = await import('../src/config/tracks.ts');
+  const cityBaked = JSON.parse(readFileSync(new URL('../shared/cityGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
+  const cityLive = circuitGates(new TL(worldData('city')));
+  check(`shared/cityGates.json matches the city circuit (${cityLive.length} gates)`, cityBaked.length === cityLive.length && cityBaked.every((g, i) => Math.hypot(g.x - cityLive[i].x, g.z - cityLive[i].z) < 0.01));
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall checkpoint checks passed');

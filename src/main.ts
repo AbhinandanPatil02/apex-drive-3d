@@ -64,7 +64,7 @@ async function lobbyFlow(code?: string, rejoin = false): Promise<boolean> {
   const last = lastPick();
   const res = await Lobby.open(app, { code, rejoin, carId: last.carId, paint: last.paint });
   if (!res) return false;
-  startMultiplayer(res.client, res.pick.carId, res.pick.paint);
+  startMultiplayer(res.client, res.pick.carId, res.pick.paint, 'day', res.client.room?.track ?? 'valley');
   return true;
 }
 

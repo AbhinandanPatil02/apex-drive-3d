@@ -1,6 +1,6 @@
 import {
   PROTOCOL_VERSION, RECONNECT_GRACE_MS, ERROR_TEXT, parseJson,
-  type CarId, type CarState, type ClientMsg, type ErrorCode, type RoomInfo, type ServerMsg,
+  type CarId, type CarState, type ClientMsg, type ErrorCode, type RoomInfo, type RoomTrack, type ServerMsg,
 } from '../../shared/protocol.ts';
 
 /** Server base URL: VITE_SERVER_URL in production builds (https://<worker>), same origin in dev (Vite proxies /api). */
@@ -208,6 +208,10 @@ export class NetClient {
   }
   setLaps(laps: number) {
     this.send({ t: 'laps', laps });
+  }
+  /** host: the room's map */
+  setTrack(track: RoomTrack) {
+    this.send({ t: 'track', track });
   }
   start() {
     this.send({ t: 'start' });

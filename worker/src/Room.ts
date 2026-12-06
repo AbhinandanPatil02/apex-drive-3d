@@ -1,13 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, COUNTDOWN_MS, LOAD_TIMEOUT_MS, FINISH_WINDOW_MS, MIN_LAP_MS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
-  ERROR_TEXT, cleanNickname, isCarId, isCarState, parseJson,
-  type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState, type RaceResult,
+  ERROR_TEXT, cleanNickname, isCarId, isCarState, isRoomTrack, parseJson,
+  type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState, type RaceResult, type RoomTrack,
 } from '../../shared/protocol.ts';
 import { LapTracker, type Gate } from '../../shared/checkpoints.ts';
 import GATES_JSON from '../../shared/circuitGates.json';
+import CITY_GATES_JSON from '../../shared/cityGates.json';
 
-const GATES = GATES_JSON as Gate[];
+const GATES_BY_TRACK: Record<RoomTrack, Gate[]> = { valley: GATES_JSON as Gate[], city: CITY_GATES_JSON as Gate[] };
 
 /** server-side race state per player (the lap tracker's fields, persisted) */
 interface RaceRec {
@@ -44,6 +45,8 @@ interface Meta {
   code: string;
   phase: Phase;
   laps: number;
+  /** map (missing in rooms stored before maps existed = valley) */
+  track?: RoomTrack;
   startAt: number | null;
   /** when the last player left (0 = not empty) */
   emptySince: number;
@@ -71,6 +74,11 @@ const MAX_SPEED = 120;
  */
 export class Room extends DurableObject<Env> {
   private meta: Meta = { created: false, code: '', phase: 'lobby', laps: LAPS_DEFAULT, startAt: null, emptySince: 0 };
+
+  /** checkpoint gates of the room's map */
+  private get gates(): Gate[] {
+    return GATES_BY_TRACK[this.meta.track ?? 'valley'] ?? GATES_BY_TRACK.valley;
+  }
   private players = new Map<string, PlayerRec>();
   // in-memory only (fine to lose on hibernation)
   private bucket = new Map<string, { tokens: number; at: number; strikes: number }>();
@@ -161,6 +169,12 @@ export class Room extends DurableObject<Env> {
         if (!p.host) return this.fail(ws, 'not_host', false);
         if (this.meta.phase !== 'lobby') return;
         this.meta.laps = Math.min(LAPS_MAX, Math.max(LAPS_MIN, Math.round(Number(m.laps) || LAPS_DEFAULT)));
+        break;
+      case 'track':
+        if (!p.host) return this.fail(ws, 'not_host', false);
+        if (this.meta.phase !== 'lobby') return;
+        if (!isRoomTrack(m.track)) return this.fail(ws, 'bad_message', false);
+        this.meta.track = m.track;
         break;
       case 'start': {
         if (!p.host) return this.fail(ws, 'not_host', false);
@@ -359,7 +373,7 @@ export class Room extends DurableObject<Env> {
     r.pz = z;
     r.hasPos = true;
     if (!prev || Math.hypot(x - prev.x, z - prev.z) > 30) return false;
-    const t = new LapTracker(GATES, { minLapMs: MIN_LAP_MS });
+    const t = new LapTracker(this.gates, { minLapMs: MIN_LAP_MS });
     Object.assign(t, { lap: r.lap, next: r.next, started: r.started, lapStartMs: r.lapStartMs, lastLapMs: r.lastLapMs, bestLapMs: r.bestLapMs });
     const ev = t.update(prev.x, prev.z, x, z, now);
     if (!ev.length) return false;
@@ -396,7 +410,7 @@ export class Room extends DurableObject<Env> {
 
   /** live order: finishers by time, then laps + checkpoints, then who got there first, then grid slot */
   private standings(): { q: PlayerRec; position: number }[] {
-    const G = GATES.length;
+    const G = this.gates.length;
     const prog = (r: RaceRec) => (r.started ? r.lap * G + r.next : -1);
     return [...this.players.values()]
       .filter((q) => q.rr?.inRace)
@@ -494,6 +508,7 @@ export class Room extends DurableObject<Env> {
       code: this.meta.code,
       phase: this.meta.phase,
       laps: this.meta.laps,
+      track: this.meta.track ?? 'valley',
       startAt,
       results: this.meta.phase === 'results' ? this.meta.results ?? null : null,
       endsAt: this.meta.phase === 'racing' && this.meta.firstFinishAt ? this.meta.firstFinishAt + FINISH_WINDOW_MS : null,
