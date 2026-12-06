@@ -23,6 +23,7 @@ import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
 import { SHADOW_MAP_SIZE, pixelRatioCap, VIEW_DISTANCE, loadSettings, saveSettings, type Settings } from '../config/settings.ts';
 import { CarAudio } from '../audio/CarAudio.ts';
+import { ReverseAlarm } from '../audio/ReverseAlarm.ts';
 import { WorldAudio, type BirdInfo } from '../audio/WorldAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
@@ -92,6 +93,8 @@ export class Game {
   private prevSpeed = 0;
   private decel = 0; // smoothed braking deceleration, m/s^2
   readonly audio = new CarAudio();
+  /** reverse-gear warning: the van plays its tune, other cars beep at their own pitch */
+  private readonly reverseAlarm = new ReverseAlarm();
   private shake = 0;
   private laps!: LapTracker;
   private lapPrev = new THREE.Vector3();
@@ -646,6 +649,7 @@ export class Game {
       throttle: p.throttleOut, speed: p.speed, slip: p.slip, boosting: p.boosting, crash: p.crash, gear: p.gear, braking: p.braking,
       roofMoving: this.car.model.roofMoving, brakeInput: this.input.brake, decel: this.decel,
     });
+    this.reverseAlarm.update(this.audio.muted ? null : this.audio.output, this.carCfg.id, p.gear < 0 && !this.paused);
     this.updateWorldAudio(dt, now, Math.abs(p.speed));
     this.rig.update(dt, {
       pos: this.car.renderPos, quat: this.car.renderQuat, speed: p.speed,
@@ -741,6 +745,7 @@ export class Game {
           audioLevel: this.audio.level(),
           decel: this.decel,
           brakeFx: this.audio.brakeLevel,
+          reverseAlarm: { notes: this.reverseAlarm.played, pitches: [...this.reverseAlarm.pitches] },
           lap: { done: this.laps.lap, next: this.laps.next, gates: this.laps.gates.length, started: this.laps.started, best: this.laps.bestLapMs },
           time: this.lighting.preset,
           paused: this.paused,
