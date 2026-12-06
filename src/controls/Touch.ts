@@ -1,4 +1,5 @@
 import type { Action } from './Keyboard.ts';
+import { goLandscape } from '../ui/landscape.ts';
 
 /** Light state the touch toggles mirror (so their on/off look always matches the car). */
 export interface TouchLightState {
@@ -28,6 +29,8 @@ const css = `
 .tc .pedals .aux button{width:58px;height:58px;font-size:12px;font-weight:600}
 .tc .rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#0b0d10;color:#eef1f5;font-size:18px;line-height:1.5;pointer-events:auto;padding:24px}
 .tc .rotate b{display:block;font-size:44px;margin-bottom:10px}
+.tc .rotate button.land{margin:22px auto 0;padding:14px 26px;font-size:17px;font-weight:700;background:#2f7de1;border-color:#5aa9ff;border-radius:14px;touch-action:manipulation}
+.tc .rotate small{display:block;margin-top:14px;font-size:13px;opacity:.6}
 @media (orientation:portrait){.tc.on .rotate{display:grid}}
 `;
 
@@ -105,7 +108,11 @@ export class TouchControls {
 
     const rotate = document.createElement('div');
     rotate.className = 'rotate';
-    rotate.innerHTML = '<div><b>⟳</b>Turn your device sideways<br>Apex Drive plays in landscape</div>';
+    rotate.innerHTML =
+      '<div><b>⟳</b>Turn your device sideways<br>Apex Drive plays in landscape' +
+      '<button type="button" class="land">Play in landscape</button>' +
+      '<small>If nothing happens, turn on auto-rotate and turn your phone</small></div>';
+    rotate.querySelector('button.land')!.addEventListener('click', () => void goLandscape());
     this.el.append(top, steer, pedals, rotate);
     root.appendChild(this.el);
     // a finger sliding between the two steer buttons switches direction without lifting

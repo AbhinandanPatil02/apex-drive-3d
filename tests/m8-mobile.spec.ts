@@ -44,6 +44,12 @@ for (const { name, d } of PHONES) {
       userAgent: d.userAgent, deviceScaleFactor: d.deviceScaleFactor, isMobile: true, hasTouch: true,
       viewport: { width: height, height: width }, // landscape
     });
+    // real fullscreen (the first tap asks for it) would block the viewport resizes below; record the request instead
+    await ctx.addInitScript(() => {
+      const w = window as unknown as { __fullscreenCalls: number };
+      w.__fullscreenCalls = 0;
+      Element.prototype.requestFullscreen = function () { w.__fullscreenCalls++; return Promise.resolve(); };
+    });
     const page = await ctx.newPage();
     const problems: string[] = [];
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
@@ -81,6 +87,18 @@ for (const { name, d } of PHONES) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(800);
       await expect(page.locator('.tc .rotate')).toBeVisible();
+      // with auto-rotate off the phone never turns: the button asks for fullscreen + a landscape lock
+      await page.evaluate(() => {
+        const w = window as unknown as { __lockCalls: string[] };
+        w.__lockCalls = [];
+        Object.defineProperty(screen.orientation, 'lock', {
+          configurable: true,
+          value: (o: string) => { w.__lockCalls.push(o); return Promise.resolve(); },
+        });
+      });
+      await page.locator('.tc .rotate button.land').tap();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __lockCalls: string[] }).__lockCalls)).toEqual(['landscape']);
+      expect(await page.evaluate(() => (window as unknown as { __fullscreenCalls: number }).__fullscreenCalls)).toBeGreaterThan(0);
       await page.screenshot({ path: `test-shots/m8-${name.replace(' ', '')}-portrait.png` });
       // and back to landscape: game continues, layout intact
       await page.setViewportSize({ width: height, height: width });

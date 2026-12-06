@@ -9,10 +9,12 @@ import { Lobby } from './ui/Lobby.ts';
 import { Loading, trackLoads } from './ui/Loading.ts';
 import { NetClient } from './net/NetClient.ts';
 import { normalizeCode, isValidCode } from '../shared/protocol.ts';
+import { landscapeOnFirstTap } from './ui/landscape.ts';
 
 const app = document.getElementById('app')!;
 document.getElementById('loading')?.remove(); // the static "LOADING…" placeholder; the menus / Loading take over
 const params = new URLSearchParams(location.search);
+landscapeOnFirstTap(); // phones: fullscreen + landscape lock on the first tap (works with auto-rotate off)
 const LAST_PICK = 'apex-drive-3d.lastPick.v1';
 
 function lastPick(): Partial<CarPick> {
