@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test';
 
-// Reverse warning: the van plays its multi-note piezo tune, every other car a single beep at its own pitch.
+// Reverse warning: only the van plays its piezo tune; every other car is silent in reverse.
 type S = { gear: number; audio: boolean; reverseAlarm: { notes: number; pitches: number[] } };
 const state = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (window as unknown as { __apex: { state: () => S } }).__apex.state());
 
-const result: Record<string, number[]> = {};
 for (const car of ['van', 'sedan', 'muscle', 'sports'] as const) {
   test(`reverse alarm: ${car}`, async ({ page }) => {
     const problems: string[] = [];
@@ -23,14 +22,10 @@ for (const car of ['van', 'sedan', 'muscle', 'sports'] as const) {
     const s = await state(page);
     console.log(car, JSON.stringify(s.reverseAlarm));
     expect(s.audio).toBe(true);
-    expect(s.reverseAlarm.notes).toBeGreaterThan(3);
-    if (car === 'van') expect(s.reverseAlarm.pitches.length).toBeGreaterThanOrEqual(4); // a tune
-    else expect(s.reverseAlarm.pitches.length).toBe(1); // a plain beep
-    result[car] = s.reverseAlarm.pitches;
+    if (car === 'van') {
+      expect(s.reverseAlarm.notes).toBeGreaterThan(3);
+      expect(s.reverseAlarm.pitches.length).toBeGreaterThanOrEqual(4); // a tune
+    } else expect(s.reverseAlarm.notes).toBe(0); // no reverse sound
     expect(problems, problems.join('\n')).toEqual([]);
   });
 }
-test.afterAll(() => {
-  const beeps = ['sedan', 'muscle', 'sports'].map((c) => result[c]?.[0]).filter((f) => f !== undefined);
-  expect(new Set(beeps).size).toBe(beeps.length); // each car its own pitch
-});

@@ -1,7 +1,7 @@
 // Reverse-gear warning sounds (C1). Everything is synthesised (Web Audio), nothing downloaded.
 //  - van (Ranza Mini): the chirpy piezo reverse-horn tune of the classic city van,
 //    "ti-ni ti-ni ti-ni-ni-ni-ni, tin ni-ni-ni-ni-ni, ti-ni ni-ni" (an original melody in that style), looped.
-//  - every other car: a plain beep-beep, each car at its own pitch and rhythm.
+//  - every other car: silent in reverse (the user wants the tune on the van only).
 // Plays while the car is in reverse gear; notes are scheduled slightly ahead on the audio clock (sample-exact).
 
 // note frequencies (Hz): a bright piezo register
@@ -48,6 +48,7 @@ export class ReverseAlarm {
       this.car = carId;
       this.step = 0;
     }
+    if (carId !== 'van') reverse = false; // only the van has a reverse sound
     if (reverse && !this.active) {
       this.active = true;
       this.step = 0;
