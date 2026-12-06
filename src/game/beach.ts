@@ -211,7 +211,8 @@ export function buildPalms(spots: PalmSpot[]) {
       for (let i = 0; i < spots.length; i++) {
         const d = (spots[i].x - cam.x) ** 2 + (spots[i].z - cam.z) ** 2;
         if (d > farR) continue;
-        const k = d < nearR ? 0 : 1;
+        // Low: one LOD only (the simple palm) = 2 draws instead of 4 (phone draw-call budget)
+        const k = d < nearR && !low ? 0 : 1;
         const l = lods[k];
         l.trunk.setMatrixAt(cnt[k], trunkM[i]);
         l.crown.setMatrixAt(cnt[k], crownM[i]);

@@ -13,6 +13,7 @@ import type { LightState } from '../vehicles/CarModel.ts';
 import { Lighting, type TimeOfDay } from './Lighting.ts';
 import { createWorld, type DriveWorld } from './worlds.ts';
 import { Traffic } from './Traffic.ts';
+import { Wildlife } from './Wildlife.ts';
 import { People } from './People.ts';
 import { getCityPlan } from '../config/tracks.ts';
 import type { TrackId } from '../config/tracks.ts';
@@ -42,6 +43,8 @@ export class Game {
   private car!: Car;
   private track!: DriveWorld;
   private traffic?: Traffic;
+  /** birds + aircraft (C2) */
+  private wildlife?: Wildlife;
   private people?: People;
   private lighting!: Lighting;
   private rig!: CameraRig;
@@ -133,6 +136,7 @@ export class Game {
     this.lighting.setPreset(t);
     this.track.setNight(t === 'night');
     this.traffic?.setNight(t === 'night');
+    this.wildlife?.setNight(t === 'night');
     this.audio.setAmbience(t);
   }
 
@@ -145,6 +149,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.lighting?.setViewScale(s.quality === 'low' ? 0.62 : 1);
     this.track?.setLowDetail(s.quality === 'low');
+    this.wildlife?.setLowDetail(s.quality === 'low');
     this.lighting.setShadowMapSize(SHADOW_MAP_SIZE[s.shadows]);
     this.hud.showFps = s.showFps;
     if (this.rig) this.rig.settings = { distance: s.cameraDistance, height: s.cameraHeight, sensitivity: s.cameraSensitivity, mouseLook: s.mouseSensitivity };
@@ -338,6 +343,10 @@ export class Game {
       });
       this.scene.add(this.traffic.group);
     }
+    const trackId = this.opts.track ?? 'valley';
+    this.wildlife = new Wildlife(trackId, layout, trackId === 'city' ? getCityPlan() : undefined);
+    this.wildlife.setLowDetail(this.settings.quality === 'low');
+    this.scene.add(this.wildlife.group);
     // people: spectators, pedestrians, beachgoers (one instanced draw)
     this.people = await People.create(layout, this.track.scenery, 'plan' in this.track ? this.track.plan : undefined, this.settings.quality);
     this.scene.add(this.people.group);
@@ -550,6 +559,7 @@ export class Game {
       const clock = this.net ? this.net.serverNow() / 1000 : now / 1000;
       this.traffic.update(clock, dt, this.net ? null : this.car.renderPos);
     }
+    this.wildlife?.update(this.net ? this.net.serverNow() / 1000 : now / 1000, dt, this.camera.position);
     this.people?.update(this.net ? this.net.serverNow() / 1000 : now / 1000, dt, this.camera.position, this.car.renderPos);
     this.acc += dt;
     const p = this.car.physics;
@@ -666,6 +676,7 @@ export class Game {
       stats: () => ({ calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles }),
       frames: () => this.frameCount,
       traffic: () => this.traffic?.snapshot() ?? [],
+      wildlife: () => this.wildlife?.snapshot() ?? null,
       people: () => this.people?.snapshot() ?? null,
       gpu: () => ({ programs: this.renderer.info.programs?.length ?? 0, textures: this.renderer.info.memory.textures, geometries: this.renderer.info.memory.geometries, pixelRatio: this.renderer.getPixelRatio() }),
       scenery: () => this.track.view?.stats() ?? {},
