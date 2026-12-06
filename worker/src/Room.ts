@@ -7,8 +7,9 @@ import {
 import { LapTracker, type Gate } from '../../shared/checkpoints.ts';
 import GATES_JSON from '../../shared/circuitGates.json';
 import CITY_GATES_JSON from '../../shared/cityGates.json';
+import BEACH_GATES_JSON from '../../shared/beachGates.json';
 
-const GATES_BY_TRACK: Record<RoomTrack, Gate[]> = { valley: GATES_JSON as Gate[], city: CITY_GATES_JSON as Gate[] };
+const GATES_BY_TRACK: Record<RoomTrack, Gate[]> = { valley: GATES_JSON as Gate[], city: CITY_GATES_JSON as Gate[], beach: BEACH_GATES_JSON as Gate[] };
 
 /** server-side race state per player (the lap tracker's fields, persisted) */
 interface RaceRec {

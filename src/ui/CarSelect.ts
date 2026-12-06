@@ -305,7 +305,7 @@ export class CarSelect {
     mseg.className = 'seg';
     for (const id of TRACK_IDS) {
       const b = document.createElement('button');
-      b.textContent = id === 'city' ? 'City' : 'Hills';
+      b.textContent = id === 'city' ? 'City' : id === 'beach' ? 'Beach' : 'Hills';
       b.title = `${TRACKS[id].name}: ${TRACKS[id].blurb}`;
       b.dataset.track = id;
       b.addEventListener('click', () => {

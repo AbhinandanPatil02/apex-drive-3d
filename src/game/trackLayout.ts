@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import WORLD from '../config/world.json' with { type: 'json' };
 
-export type SurfaceId = 'asphalt' | 'kerb' | 'grass' | 'sidewalk';
+export type SurfaceId = 'asphalt' | 'kerb' | 'grass' | 'sidewalk' | 'sand' | 'water';
 
 export interface Surface {
   id: SurfaceId;
@@ -21,7 +21,39 @@ export const SURFACES: Record<SurfaceId, Surface> = {
   grass: { id: 'grass', grip: 0.62, rolling: 0.12, rough: 1 },
   /** city pavement / plazas: firm but dusty, a little slower than the road */
   sidewalk: { id: 'sidewalk', grip: 0.88, rolling: 0.02, rough: 0.15 },
+  /** beach: loose, wheels dig in (slower than grass, a little more grip) */
+  sand: { id: 'sand', grip: 0.66, rolling: 0.2, rough: 0.55 },
+  /** shallow sea: heavy drag, little grip */
+  water: { id: 'water', grip: 0.4, rolling: 0.55, rough: 0.8 },
 };
+
+/** Coastline (beach map): the sea lies on +X beyond x = x + sum(a sin(2 pi z / len + ph)). */
+export interface Coast {
+  x: number;
+  waves: number[][];
+  /** sand band width inland of the shoreline (m) */
+  beach: number;
+  /** land height at the top of the beach (m) */
+  land: number;
+  /** seabed falls to -1.1 m over this distance, then to -depth */
+  shelf: number;
+  depth: number;
+}
+
+/** Signed distance (along X) from the shoreline: < 0 on land, > 0 at sea. */
+export function coastS(c: Coast, x: number, z: number) {
+  let sx = c.x;
+  for (const [a, len, ph] of c.waves) sx += a * Math.sin((2 * Math.PI * z) / len + ph);
+  return x - sx;
+}
+
+/** Height of the coast profile at shoreline distance s (land plateau, beach slope, sea shelf, deep sea). */
+export function coastBase(c: Coast, s: number) {
+  if (s <= -c.beach) return c.land + 0.012 * Math.min(-s - c.beach, 250);
+  if (s <= 0) return 0.25 + (c.land - 0.25) * smoothstep(-s / c.beach);
+  if (s <= c.shelf) return 0.25 - 1.35 * smoothstep(s / c.shelf);
+  return -1.1 - (c.depth - 1.1) * smoothstep(Math.min(1, (s - c.shelf) / 220));
+}
 
 export interface RailSection {
   road: number;
@@ -41,7 +73,7 @@ export interface HeightfieldSpec {
 export interface WorldData {
   name: string;
   /** flat: no grass bumps (city) */
-  terrain: { margin: number; cell: number; hills: { x: number; z: number; h: number; sigma: number }[]; outerSize: number; flat?: boolean };
+  terrain: { margin: number; cell: number; hills: { x: number; z: number; h: number; sigma: number }[]; outerSize: number; flat?: boolean; coast?: Coast };
   roads: {
     id: string; closed: boolean; width: number; points: number[][];
     rails: { from: number; to: number; side: number }[]; kerbs: boolean; centreLine: boolean;
@@ -273,12 +305,20 @@ export class TrackLayout {
       const d2 = (x - hl.x) ** 2 + (z - hl.z) ** 2;
       if (d2 < 16 * hl.sigma * hl.sigma) h += hl.h * Math.exp(-d2 / (2 * hl.sigma * hl.sigma));
     }
+    const c = this.data.terrain.coast;
+    if (c) {
+      // hills fade out towards the beach so the sand and the seabed stay smooth
+      const s = coastS(c, x, z);
+      return coastBase(c, s) + h * smoothstep(Math.min(1, Math.max(0, (-s - c.beach) / 90)));
+    }
     return h;
   }
 
   /** Small grass bumps (up to ~13 cm). */
   bumps(x: number, z: number) {
     if (this.data.terrain.flat) return 0;
+    const c = this.data.terrain.coast;
+    if (c && coastS(c, x, z) > -c.beach) return 0.04 * noise(x / 4, z / 9); // sand ripples, smooth seabed
     return 0.075 * noise(x / 5.5, z / 5.5) + 0.04 * noise(x / 2.3 + 17, z / 2.3 - 9) + 0.015 * noise(x / 1.1, z / 1.1);
   }
 
@@ -417,9 +457,8 @@ export class TrackLayout {
       return SURFACES.asphalt;
     }
     const n = this.nearest(x, z);
-    if (!n) return SURFACES.grass;
+    if (!n || n.dist > this.roads[n.road].half + 0.6) return this.offRoad(x, z);
     const road = this.roads[n.road];
-    if (n.dist > road.half + 0.6) return SURFACES.grass;
     const kerbSide = road.kerb[n.index];
     if (kerbSide && n.dist > road.half - 1.0) {
       const p = road.samples[n.index];
@@ -428,6 +467,17 @@ export class TrackLayout {
       if (side === kerbSide) return SURFACES.kerb;
     }
     return SURFACES.asphalt;
+  }
+
+  /** Surface beside the roads: grass, or sand / water on the coast. */
+  private offRoad(x: number, z: number) {
+    const c = this.data.terrain.coast;
+    if (c) {
+      const s = coastS(c, x, z);
+      if (s > c.shelf * 0.3) return SURFACES.water; // where the seabed dips under the waterline
+      if (s > -c.beach) return SURFACES.sand;
+    }
+    return SURFACES.grass;
   }
 
   /** Ground height using a precomputed candidate list (see sampleGrid). */

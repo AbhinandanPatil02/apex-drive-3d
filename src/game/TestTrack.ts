@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { loadPbrSet } from '../assets/textures.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import { ROAD_LIFT, TrackLayout, type Road } from './trackLayout.ts';
+import { ROAD_LIFT, TrackLayout, type Road, type WorldData } from './trackLayout.ts';
 import { RAIL_HEIGHT, buildTrackPhysics } from './TrackPhysics.ts';
 import { buildScenery, type Placement } from './scenery.ts';
 import { SceneryView } from './SceneryView.ts';
 import { buildLampPools } from './lampPools.ts';
+import { applySand, buildPalms, buildSea, coastScenery, palmBoxes, palmSpots } from './beach.ts';
 
 type Rapier = typeof RAPIER_NS;
 
@@ -18,18 +19,31 @@ type Rapier = typeof RAPIER_NS;
  */
 export class TestTrack {
   readonly group = new THREE.Group();
-  readonly layout = new TrackLayout();
+  readonly layout: TrackLayout;
   readonly spawn = { pos: new THREE.Vector3(), yaw: 0 };
   readonly scenery: Placement[];
   /** resolves once the Blender kits are loaded and placed */
   readonly ready: Promise<void>;
   view?: SceneryView;
 
-  constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number) {
+  /** beach map: the sea (animated) */
+  private sea?: ReturnType<typeof buildSea>;
+  private palms?: ReturnType<typeof buildPalms>;
+
+  /** `data`: the map (default Kestrel Valley); a terrain.coast adds sand, sea and palms (Saltwind Bay). */
+  constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number, data?: WorldData) {
     this.group.name = 'World';
-    this.scenery = buildScenery(this.layout);
-    buildTrackPhysics(R, world, this.layout, this.scenery);
+    this.layout = new TrackLayout(data);
+    const coast = this.layout.data.terrain.coast;
+    this.scenery = coast ? coastScenery(this.layout, buildScenery(this.layout)) : buildScenery(this.layout);
+    const palms = coast ? palmSpots(this.layout, this.scenery) : [];
+    buildTrackPhysics(R, world, this.layout, this.scenery, palmBoxes(palms));
     this.buildTerrain(anisotropy);
+    if (coast) {
+      this.sea = buildSea(this.layout, false);
+      this.palms = buildPalms(palms);
+      this.group.add(this.sea.mesh, this.palms.group);
+    }
     this.buildPads(anisotropy);
     this.buildRoads(anisotropy);
     this.buildGridAndStart();
@@ -47,6 +61,8 @@ export class TestTrack {
   /** Call every frame (tree LOD around the camera). */
   update(dt: number, camPos: THREE.Vector3) {
     this.view?.update(dt, camPos);
+    this.sea?.update(dt);
+    this.palms?.update(camPos, this.low);
   }
 
   private pools?: THREE.Mesh;
@@ -58,6 +74,7 @@ export class TestTrack {
       this.group.add(this.pools);
     }
     if (this.pools) this.pools.visible = on;
+    this.sea?.setNight(on);
     for (const m of this.view?.lampMaterials ?? []) m.emissiveIntensity = on ? 6 : 0.15;
     for (const m of this.view?.gantryMaterials ?? []) m.emissiveIntensity = on ? 2.2 : 0.6;
   }
@@ -115,6 +132,10 @@ export class TestTrack {
     const grass = (this.grass ??= this.loadPbr('aerial_grass_rock', '1k', 1 / 9, anisotropy));
     grass.color.setRGB(0.82, 0.88, 0.78);
     grass.normalScale.set(0.7, 0.7);
+    if (this.layout.data.terrain.coast && !grass.userData.coast) {
+      grass.userData.coast = true;
+      applySand(grass, this.layout.data.terrain.coast);
+    }
     const L = this.layout;
     const hf = L.heightfield;
     // Low: bigger chunks = fewer draw calls (each chunk is one draw)

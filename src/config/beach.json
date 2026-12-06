@@ -1,0 +1,294 @@
+{
+  "name": "Saltwind Bay",
+  "terrain": {
+    "comment": "Coast: the sea lies on +X beyond a wavy shoreline x = coast.x + sum(a*sin(2*pi*z/len + ph)). Sand band `beach` m wide inland of it; land rises from `land` m; the seabed falls to -1.1 m over `shelf` m, then to -depth.",
+    "margin": 110,
+    "cell": 1,
+    "outerSize": 3400,
+    "hills": [
+      {
+        "x": 20,
+        "z": 560,
+        "h": 24,
+        "sigma": 130,
+        "comment": "north headland the circuit climbs"
+      },
+      {
+        "x": -360,
+        "z": 40,
+        "h": 38,
+        "sigma": 190,
+        "comment": "inland ridge"
+      },
+      {
+        "x": -80,
+        "z": -520,
+        "h": 22,
+        "sigma": 130
+      },
+      {
+        "x": -700,
+        "z": -500,
+        "h": 80,
+        "sigma": 260
+      },
+      {
+        "x": -650,
+        "z": 650,
+        "h": 95,
+        "sigma": 280
+      },
+      {
+        "x": -60,
+        "z": 140,
+        "h": 10,
+        "sigma": 90
+      }
+    ],
+    "coast": {
+      "x": 290,
+      "waves": [
+        [
+          30,
+          1100,
+          0.4
+        ],
+        [
+          10,
+          390,
+          1.7
+        ]
+      ],
+      "beach": 42,
+      "land": 2.4,
+      "shelf": 70,
+      "depth": 14
+    }
+  },
+  "roads": [
+    {
+      "id": "circuit",
+      "closed": true,
+      "width": 13,
+      "comment": "Travel direction = point order. First point = start/finish line. Main straight is the seafront promenade, running +Z along x = 195.",
+      "points": [
+        [
+          248,
+          -60
+        ],
+        [
+          265,
+          40
+        ],
+        [
+          261,
+          140
+        ],
+        [
+          263,
+          240
+        ],
+        [
+          269,
+          320
+        ],
+        [
+          176,
+          385
+        ],
+        [
+          124,
+          425
+        ],
+        [
+          56,
+          432
+        ],
+        [
+          0,
+          400
+        ],
+        [
+          -36,
+          345
+        ],
+        [
+          -80,
+          290
+        ],
+        [
+          -140,
+          250
+        ],
+        [
+          -182,
+          180
+        ],
+        [
+          -196,
+          100
+        ],
+        [
+          -178,
+          20
+        ],
+        [
+          -138,
+          -40
+        ],
+        [
+          -150,
+          -120
+        ],
+        [
+          -170,
+          -200
+        ],
+        [
+          -140,
+          -278
+        ],
+        [
+          -74,
+          -330
+        ],
+        [
+          10,
+          -352
+        ],
+        [
+          96,
+          -336
+        ],
+        [
+          158,
+          -286
+        ],
+        [
+          209,
+          -210
+        ],
+        [
+          225,
+          -135
+        ]
+      ],
+      "rails": [
+        {
+          "from": 0.25,
+          "to": 0.36,
+          "side": -1
+        }
+      ],
+      "kerbs": true,
+      "centreLine": false
+    }
+  ],
+  "grid": {
+    "road": "circuit",
+    "slots": 6,
+    "firstGap": 9,
+    "spacing": 8,
+    "lateral": 2.8
+  },
+  "scenery": {
+    "comment": "yaw in degrees; asset front (+Z in three) faces yaw. y comes from the terrain.",
+    "objects": [
+      {
+        "asset": "SM_Gantry_Start",
+        "x": 248,
+        "z": -60,
+        "yaw": 180
+      },
+      {
+        "asset": "SM_House",
+        "x": 228,
+        "z": -10,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 226,
+        "z": 30,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 228,
+        "z": 75,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 228,
+        "z": 120,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 229,
+        "z": 165,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 231,
+        "z": 210,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 200,
+        "z": 50,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 201,
+        "z": 140,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_House",
+        "x": 198,
+        "z": 95,
+        "yaw": 90
+      },
+      {
+        "asset": "SM_Shed",
+        "x": 214,
+        "z": -115,
+        "yaw": 90
+      }
+    ],
+    "streetlights": [
+      {
+        "road": 0,
+        "fromM": -160,
+        "toM": 380,
+        "every": 34,
+        "sides": [
+          1,
+          -1
+        ],
+        "offset": 3.4
+      }
+    ],
+    "vegetation": {
+      "seed": 23,
+      "spacing": 13,
+      "clearRoad": 13,
+      "clearCircuit": 18,
+      "maxDist": 620,
+      "density": 0.34,
+      "clearings": [
+        {
+          "x": 215,
+          "z": 100,
+          "r": 85,
+          "comment": "seafront village"
+        }
+      ]
+    }
+  }
+}

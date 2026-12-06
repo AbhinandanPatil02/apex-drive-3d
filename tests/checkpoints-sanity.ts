@@ -85,6 +85,9 @@ check('lap under the minimum time rejected', fast.lap === 0 && evs.some((e) => e
   const { worldData } = await import('../src/config/tracks.ts');
   const cityBaked = JSON.parse(readFileSync(new URL('../shared/cityGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
   const cityLive = circuitGates(new TL(worldData('city')));
+  const beachBaked = JSON.parse(readFileSync(new URL('../shared/beachGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
+  const beachLive = circuitGates(new TL(worldData('beach')));
+  check(`shared/beachGates.json matches the beach circuit (${beachLive.length} gates)`, beachBaked.length === beachLive.length && beachBaked.every((g, i) => Math.hypot(g.x - beachLive[i].x, g.z - beachLive[i].z) < 0.01));
   check(`shared/cityGates.json matches the city circuit (${cityLive.length} gates)`, cityBaked.length === cityLive.length && cityBaked.every((g, i) => Math.hypot(g.x - cityLive[i].x, g.z - cityLive[i].z) < 0.01));
 }
 

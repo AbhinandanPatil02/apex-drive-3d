@@ -100,7 +100,7 @@ export interface RaceResult {
 }
 
 /** maps a room can race on (optional in messages: older clients/servers mean 'valley') */
-export const ROOM_TRACKS = ['valley', 'city'] as const;
+export const ROOM_TRACKS = ['valley', 'city', 'beach'] as const;
 export type RoomTrack = (typeof ROOM_TRACKS)[number];
 export function isRoomTrack(v: unknown): v is RoomTrack {
   return typeof v === 'string' && (ROOM_TRACKS as readonly string[]).includes(v);

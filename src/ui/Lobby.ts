@@ -487,7 +487,7 @@ class LobbyScreen {
     els.mapBox.replaceChildren();
     const track = room.track ?? 'valley';
     for (const id of ROOM_TRACKS) {
-      const b = el('button', id === track ? 'on' : undefined, id === 'city' ? 'City' : 'Hills');
+      const b = el('button', id === track ? 'on' : undefined, id === 'city' ? 'City' : id === 'beach' ? 'Beach' : 'Hills');
       b.type = 'button';
       b.style.minWidth = '64px';
       b.title = TRACKS[id].name;
