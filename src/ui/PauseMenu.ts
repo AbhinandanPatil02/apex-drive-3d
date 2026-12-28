@@ -1,4 +1,5 @@
 import { DEFAULT_BINDINGS, type Action } from '../controls/Keyboard.ts';
+import { editTouchLayout } from './TouchEditor.ts';
 import { presetValues, type Quality, type Settings, type ShadowQuality } from '../config/settings.ts';
 import { CAMERA_LABELS, CAMERA_MODES, type CameraMode } from '../camera/CameraRig.ts';
 
@@ -134,6 +135,7 @@ export class PauseMenu {
   /** key capture while rebinding (captures before the game sees the key) */
   private onKey = (e: KeyboardEvent) => {
     if (!this.isOpen) return;
+    if (document.querySelector('.touch-editor[open]')) return;
     if (!this.waiting) {
       if (this.bindings.pause.includes(e.code) && !e.repeat) {
         e.preventDefault();
@@ -271,6 +273,17 @@ export class PauseMenu {
 
   private renderControls() {
     const s = this.section(4);
+    const mobile = document.createElement('div');
+    mobile.className = 'row';
+    mobile.innerHTML = '<label>Touch steering &amp; buttons</label><button class="btn primary" data-testid="edit-layout">Edit mobile layout</button>';
+    mobile.querySelector('button')!.onclick = () => {
+      if (this.waiting) {
+        this.waiting = null;
+        this.renderControls();
+      }
+      editTouchLayout();
+    };
+    s.appendChild(mobile);
     for (const a of Object.keys(ACTION_LABELS) as Action[]) {
       if (!this.bindings[a]) continue;
       const row = document.createElement('div');

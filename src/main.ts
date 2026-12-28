@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Game } from './game/Game.ts';
 import { CARS, SPORTS } from './config/cars.ts';
 import type { TimeOfDay } from './game/Lighting.ts';
 import type { PaintSpec } from './vehicles/CarModel.ts';
@@ -27,26 +26,45 @@ function lastPick(): Partial<CarPick> {
   }
 }
 
+// Keep Rapier and world generation off the menu path. The browser shares the
+// in-flight import with launch, which handles any failure on the loading screen.
+const loadGame = () => import('./game/Game.ts');
+function prepareGame() {
+  void loadGame().catch(() => {});
+}
+
 /** Build and start a game behind the loading screen (car GLBs, sky and track report progress). */
-function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient, track: TrackId = 'valley') {
+async function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient, track: TrackId = 'valley', trial = false) {
   const cfg = structuredClone(CARS[carId] ?? SPORTS);
   if (paint) cfg.paint = paint;
-  const l = Loading.show(document.body, net ? `Joining room ${net.code}` : `Loading ${cfg.name}`);
-  const untrack = trackLoads(THREE.DefaultLoadingManager, l, 0, 0.85);
-  const game = new Game(app, cfg, { time, net, track });
-  game
-    .init()
-    .then(async () => {
-      untrack();
+  const l = Loading.show(document.body, 'Loading driving physics and tracks…');
+  let engineReady = false;
+  try {
+    const { Game } = await loadGame();
+    engineReady = true;
+    l.set(0.1, net ? `Joining room ${net.code}` : `Loading ${cfg.name}`);
+    const untrack = trackLoads(THREE.DefaultLoadingManager, l, 0.1, 0.85);
+    try {
+      const game = new Game(app, cfg, { time, net, track, trial });
+      await game.init();
       l.set(0.95, 'Starting engines');
       game.start();
-      await l.done();
-    })
-    .catch((err) => {
+    } finally {
       untrack();
-      console.error(err);
-      l.fail(`Failed to start: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    }
+    await l.done();
+  } catch (err) {
+    console.error(err);
+    net?.leave();
+    l.fail(engineReady ? startupError(err) : 'Could not download the driving engine. Check your connection and reload.');
+  }
+}
+
+function startupError(err: unknown) {
+  const message = err instanceof Error ? err.message : String(err);
+  return /webgl/i.test(message)
+    ? 'Apex Drive needs WebGL 2. Enable hardware acceleration or try another browser.'
+    : `Failed to start: ${message}`;
 }
 
 /** Online: the lobby resolved (host pressed Start) → drive with the room's client. */
@@ -61,6 +79,7 @@ if (import.meta.env.DEV) {
 
 /** Multiplayer lobby; Back returns to the main menu. */
 async function lobbyFlow(code?: string, rejoin = false): Promise<boolean> {
+  prepareGame();
   const last = lastPick();
   const res = await Lobby.open(app, { code, rejoin, carId: last.carId, paint: last.paint });
   if (!res) return false;
@@ -77,31 +96,34 @@ async function menuFlow() {
       if (await lobbyFlow()) return;
       continue;
     }
-    const pick = await CarSelect.open(app, last, { back: true });
+    const trial = choice === 'trial';
+    prepareGame();
+    const pick = await CarSelect.open(app, last, { back: true, confirm: trial ? 'Start trial' : 'Drive' });
     if (!pick) continue;
     try {
       localStorage.setItem(LAST_PICK, JSON.stringify(pick));
     } catch {
       // storage unavailable: the pick just isn't remembered
     }
-    launch(pick.carId, pick.paint, pick.time, undefined, pick.track ?? 'valley');
+    launch(pick.carId, pick.paint, pick.time, undefined, pick.track ?? 'valley', trial);
     return;
   }
 }
 
-const room = normalizeCode(params.get('room') ?? '');
-if (params.has('mptest')) {
-  // test page: the spec creates / joins a room and calls startMultiplayer
-} else if (room) {
-  // shared link: straight to the lobby with the code filled in; Back leads to the main menu
-  // ?rejoin=1: back from a race ("Back to lobby") — reconnect straight into the room
-  void lobbyFlow(isValidCode(room) ? room : undefined, params.has('rejoin')).then((started) => {
-    if (!started) void menuFlow();
-  });
-} else if (params.has('car') || params.has('time') || params.has('drive') || params.has('track')) {
-  // direct links skip the menus (tests, the V car switch, shared links)
-  const t = params.get('track');
-  launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day', undefined, isTrackId(t) ? t : 'valley');
-} else {
-  void menuFlow();
+async function start() {
+  if (params.has('mptest')) return;
+  const room = normalizeCode(params.get('room') ?? '');
+  if (room) {
+    if (await lobbyFlow(isValidCode(room) ? room : undefined, params.has('rejoin'))) return;
+  } else if (['car', 'time', 'drive', 'track', 'trial'].some(key => params.has(key))) {
+    // Direct links skip the menus (tests, the V car switch, shared links).
+    const t = params.get('track');
+    return launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day', undefined, isTrackId(t) ? t : 'valley', params.has('trial'));
+  }
+  await menuFlow();
 }
+
+void start().catch(err => {
+  console.error(err);
+  Loading.show(document.body).fail(startupError(err));
+});

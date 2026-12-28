@@ -1,5 +1,6 @@
 import type { Action } from './Keyboard.ts';
 import { goLandscape } from '../ui/landscape.ts';
+import { readLayout, applyLayout, type TouchLayout } from './TouchLayout.ts';
 
 /** Light state the touch toggles mirror (so their on/off look always matches the car). */
 export interface TouchLightState {
@@ -15,25 +16,32 @@ const css = `
 .tc{position:fixed;inset:0;z-index:15;pointer-events:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;display:none}
 .tc.on{display:block}
 /* menus open (pause / settings): the driving buttons would sit on top of them */
-body:has(.pm.open) .tc.on{display:none}
+body:has(.pm.open) .tc.on:not(.editing){display:none}
 /* phones: no backdrop blur anywhere in game (re-blurred every frame over the moving 3D view, at full screen density) */
 html.touchui .tc button,html.touchui .hud .panel,html.touchui .pm,html.touchui .rb{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.touchui .hud .panel{background:rgba(9,11,15,.6)}
 .tc button{pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;border:1px solid rgba(255,255,255,.16);background:rgba(16,19,25,.38);color:#eef1f5;font:inherit;border-radius:16px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:0;margin:0}
 .tc button.down{background:rgba(90,169,255,.45);border-color:#9cc9ff}
-.tc .top{position:absolute;top:max(6px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px}
+.tc .pad{position:absolute;inset:max(6px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.tc .pad button{position:absolute}
+.tc .pad button[hidden]{display:none}
+.tc .top button{top:0;left:calc(50% + var(--offset) * 50px - 22px)}
 .tc .top button{width:44px;height:38px;font-size:11px;font-weight:600;letter-spacing:.02em;border-radius:11px}
+@media (max-width:640px) and (orientation:landscape){
+  .tc .top button{width:36px;left:calc(50% + var(--offset) * 39px + 6px);font-size:10px}
+}
 .tc .top button.lit{background:rgba(255,196,80,.42);border-color:#ffd27a;color:#fff}
 .tc .top button.blink{background:rgba(255,160,40,.5);border-color:#ffb347}
-.tc .steer{position:absolute;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;gap:10px}
-.tc .steer button{width:74px;height:74px;font-size:26px}
-/* nitro sits above the steer buttons: left thumb boosts while the right thumb holds the gas */
-.tc .steer button.nitro{grid-column:1/3;width:auto;height:42px;font-size:12px;font-weight:700;letter-spacing:.06em}
-.tc .pedals{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:10px;align-items:end}
-.tc .pedals .gas{width:74px;height:116px;font-size:13px;font-weight:700;grid-row:1/3;grid-column:2}
-.tc .pedals .brk{width:74px;height:74px;font-size:13px;font-weight:700;grid-row:2;grid-column:1}
-.tc .pedals .aux{display:flex;gap:10px;grid-row:1;grid-column:1;justify-content:flex-end}
-.tc .pedals .aux button{width:74px;height:42px;font-size:11px;font-weight:600}
+.tc .steer button{width:74px;height:74px;font-size:26px;bottom:6px;left:6px}
+.tc .steer [data-hold=right]{left:90px}
+.tc .steer .wheel{width:136px;height:136px;border-radius:50%;left:12px;background:#10172088}
+.tc .wheel svg{width:100%;height:100%;pointer-events:none;transition:transform .16s}
+.tc .wheel.down svg{transition:none}
+.tc .pedals button{right:6px;bottom:6px;width:78px;height:78px;font-size:12px;font-weight:700;letter-spacing:.04em}
+.tc .pedals .brk,.tc .pedals [data-hold=handbrake]{right:94px}
+.tc .pedals .nitro,.tc .pedals [data-hold=handbrake]{height:46px;bottom:92px}
+.tc .pedals .nitro{background:#124b89a8;border-color:#7bc6ff;color:#e3f5ff}
+.tc .pedals .nitro.down{background:#238cff}
 .tc .rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#0b0d10;color:#eef1f5;font-size:18px;line-height:1.5;pointer-events:auto;padding:24px}
 .tc .rotate b{display:block;font-size:44px;margin-bottom:10px}
 .tc .rotate button.land{margin:22px auto 0;padding:14px 26px;font-size:17px;font-weight:700;background:#2f7de1;border-color:#5aa9ff;border-radius:14px;touch-action:manipulation}
@@ -57,14 +65,24 @@ export class TouchControls {
   }
 
   readonly el = document.createElement('div');
-  enabled = true;
+  private active = true;
+  set enabled(value: boolean) {
+    this.active = value;
+    if (!value) this.releaseAll();
+  }
+  get enabled() { return this.active; }
+  readonly pad = document.createElement('div');
+  private wheel!: HTMLButtonElement;
+  private wheelPointer?: number;
+  private wheelValue = 0;
+  get steering() { return this.enabled ? this.wheelValue : 0; }
   /** pointerId -> held action (one finger holds one control; a finger can slide between the steer buttons) */
   private fingers = new Map<number, Hold>();
   private pressed: { action: Action; shift: boolean }[] = [];
   private holdEls = new Map<Hold, HTMLButtonElement>();
   private toggleEls: Record<'head' | 'high' | 'indL' | 'indR' | 'hazard', HTMLButtonElement>;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, editing = false) {
     if (!document.getElementById('tc-style')) {
       const st = document.createElement('style');
       st.id = 'tc-style';
@@ -72,12 +90,15 @@ export class TouchControls {
       document.head.appendChild(st);
     }
     this.el.className = 'tc';
+    this.pad.className = 'pad';
     if (TouchControls.wanted()) document.documentElement.classList.add('touchui');
     this.el.dataset.ui = 'touch';
     const top = document.createElement('div');
     top.className = 'top';
     const tap = (label: string, aria: string, action: Action, shift = false) => {
       const b = this.button(label, aria);
+      b.dataset.control = shift ? 'high' : action;
+      b.style.setProperty('--offset', String(top.childElementCount - 3));
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (this.enabled) this.pressed.push({ action, shift });
@@ -104,17 +125,21 @@ export class TouchControls {
     steer.className = 'steer';
     const nitro = this.hold('boost', 'NITRO', 'Nitro');
     nitro.classList.add('nitro');
-    steer.append(nitro, this.hold('left', '◀', 'Steer left'), this.hold('right', '▶', 'Steer right'));
+    this.wheel = this.button('', 'Steering wheel');
+    this.wheel.className = 'wheel';
+    this.wheel.dataset.control = 'wheel';
+    this.wheel.innerHTML = `<svg viewBox="0 0 120 120" fill="none" stroke="#e2eaf4" stroke-width="8">
+      <circle cx="60" cy="60" r="51"/><path d="M10 53L60 60L110 53M60 60V110"/>
+      <circle cx="60" cy="60" r="15" fill="#203247" stroke-width="4"/>
+      <path d="M60 4V16" stroke="#56bcff" stroke-width="10"/></svg>`;
+    steer.append(this.hold('left', '◀', 'Steer left'), this.hold('right', '▶', 'Steer right'), this.wheel);
     const pedals = document.createElement('div');
     pedals.className = 'pedals';
-    const aux = document.createElement('div');
-    aux.className = 'aux';
-    aux.append(this.hold('handbrake', 'HAND', 'Handbrake'));
     const gas = this.hold('accelerate', 'GAS', 'Accelerate');
     gas.classList.add('gas');
     const brk = this.hold('brake', 'BRAKE', 'Brake / reverse');
     brk.classList.add('brk');
-    pedals.append(aux, brk, gas);
+    pedals.append(this.hold('handbrake', 'HAND', 'Handbrake'), nitro, brk, gas);
 
     const rotate = document.createElement('div');
     rotate.className = 'rotate';
@@ -123,11 +148,48 @@ export class TouchControls {
       '<button type="button" class="land">Play in landscape</button>' +
       '<small>If nothing happens, turn on auto-rotate and turn your phone</small></div>';
     rotate.querySelector('button.land')!.addEventListener('click', () => void goLandscape());
-    this.el.append(top, steer, pedals, rotate);
+    this.pad.append(top, steer, pedals);
+    this.el.append(this.pad, rotate);
     root.appendChild(this.el);
+    applyLayout(this.pad, readLayout());
+    if (editing) {
+      this.el.classList.add('editing');
+      return;
+    }
+    this.wheel.addEventListener('pointerdown', e => {
+      if (!this.enabled || this.wheelPointer !== undefined) return;
+      e.preventDefault();
+      this.wheel.setPointerCapture(e.pointerId);
+      this.wheelPointer = e.pointerId;
+      this.wheel.classList.add('down');
+      this.turn(e.clientX);
+    });
+    this.wheel.addEventListener('lostpointercapture', e => {
+      if (e.pointerId === this.wheelPointer) this.centerWheel();
+    });
+    addEventListener('apex-touch-layout', this.onLayout);
     // a finger sliding between the two steer buttons switches direction without lifting
     addEventListener('pointermove', this.onMove, { passive: false });
     addEventListener('blur', this.releaseAll);
+  }
+
+  private onLayout = (event: Event) => {
+    this.releaseAll();
+    applyLayout(this.pad, (event as CustomEvent<TouchLayout>).detail);
+  };
+
+  private turn(x: number) {
+    const box = this.wheel.getBoundingClientRect();
+    const offset = (box.left + box.width / 2 - x) / (box.width * .42);
+    this.wheelValue = Math.sign(offset) * Math.min(1, Math.max(0, (Math.abs(offset) - .06) / .94));
+    this.wheel.querySelector('svg')!.style.transform = `rotate(${-110 * this.wheelValue}deg)`;
+  }
+
+  private centerWheel() {
+    this.wheelPointer = undefined;
+    this.wheelValue = 0;
+    this.wheel.classList.remove('down');
+    this.wheel.querySelector('svg')!.style.transform = '';
   }
 
   private button(label: string, aria: string) {
@@ -142,8 +204,10 @@ export class TouchControls {
   private hold(action: Hold, label: string, aria: string) {
     const b = this.button(label, aria);
     b.dataset.hold = action;
+    b.dataset.control = action;
     this.holdEls.set(action, b);
     b.addEventListener('pointerdown', (e) => {
+      if (!this.enabled) return;
       e.preventDefault();
       b.setPointerCapture?.(e.pointerId);
       this.fingers.set(e.pointerId, action);
@@ -159,11 +223,12 @@ export class TouchControls {
   }
 
   private onMove = (e: PointerEvent) => {
+    if (this.wheelPointer === e.pointerId) return this.turn(e.clientX);
     const held = this.fingers.get(e.pointerId);
-    if (held !== 'left' && held !== 'right') return;
-    const other = held === 'left' ? 'right' : 'left';
+    if (held !== 'left' && held !== 'right' && held !== 'accelerate' && held !== 'boost') return;
+    const other: Hold = held === 'left' ? 'right' : held === 'right' ? 'left' : held === 'boost' ? 'accelerate' : 'boost';
     const r = this.holdEls.get(other)!.getBoundingClientRect();
-    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 20 && e.clientY <= r.bottom + 20) {
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
       this.fingers.set(e.pointerId, other);
       this.refreshHolds();
     }
@@ -171,11 +236,14 @@ export class TouchControls {
 
   private releaseAll = () => {
     this.fingers.clear();
+    this.centerWheel();
+    this.pressed = [];
     this.refreshHolds();
   };
 
   private refreshHolds() {
     const held = new Set(this.fingers.values());
+    if (held.has('boost')) held.add('accelerate');
     for (const [a, b] of this.holdEls) b.classList.toggle('down', held.has(a));
   }
 
@@ -186,7 +254,7 @@ export class TouchControls {
 
   isDown(action: Action) {
     if (!this.enabled) return false;
-    for (const a of this.fingers.values()) if (a === action) return true;
+    for (const a of this.fingers.values()) if (a === action || (a === 'boost' && action === 'accelerate')) return true;
     return false;
   }
 
@@ -208,6 +276,7 @@ export class TouchControls {
   }
 
   dispose() {
+    removeEventListener('apex-touch-layout', this.onLayout);
     removeEventListener('pointermove', this.onMove);
     removeEventListener('blur', this.releaseAll);
     this.el.remove();

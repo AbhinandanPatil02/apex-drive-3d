@@ -9,6 +9,10 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
+    // Cache the large physics runtime independently of edits to gameplay.
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: 'rapier', test: /@dimforge[\\/]rapier3d-compat/ }] } },
+    },
     chunkSizeWarningLimit: 4000, // rapier-compat inlines its wasm (~3 MB)
   },
 });

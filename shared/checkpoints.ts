@@ -120,6 +120,7 @@ export class LapTracker {
 
 /** m:ss.mmm */
 export function formatLap(ms: number) {
+  ms = Math.max(0, Math.round(ms));
   const m = Math.floor(ms / 60000);
   const s = (ms % 60000) / 1000;
   return `${m}:${s.toFixed(3).padStart(6, '0')}`;

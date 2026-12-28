@@ -26,6 +26,8 @@ import { CarAudio } from '../audio/CarAudio.ts';
 import { ReverseAlarm } from '../audio/ReverseAlarm.ts';
 import { WorldAudio, type BirdInfo } from '../audio/WorldAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
+import { TimeTrial } from '../racing/TimeTrial.ts';
+import { CheckpointMarker } from '../racing/CheckpointMarker.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
 import type { NetClient } from '../net/NetClient.ts';
 import { RemoteCars } from '../net/RemoteCars.ts';
@@ -97,9 +99,12 @@ export class Game {
   private readonly reverseAlarm = new ReverseAlarm();
   private shake = 0;
   private laps!: LapTracker;
+  private trial?: TimeTrial;
+  private raceGate?: CheckpointMarker;
+  private pauseStart = 0;
   private lapPrev = new THREE.Vector3();
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void; track?: TrackId } = {}) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void; track?: TrackId; trial?: boolean } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: GFX.msaa, powerPreference: 'high-performance' });
     initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
     this.post = new PostFx(this.renderer, this.scene, this.camera);
@@ -180,7 +185,11 @@ export class Game {
       this.menu.close();
       this.renderer.domElement.focus();
     }
-    if (!this.net) this.audio.setPaused(p); // online the world keeps running behind the menu
+    if (!this.net) {
+      if (p) this.pauseStart = performance.now();
+      else if (this.laps.started) this.laps.lapStartMs += performance.now() - this.pauseStart;
+      this.audio.setPaused(p);
+    }
     this.touch.enabled = !p;
     this.keys.takePresses(); // drop anything pressed while the menu was open
     this.touch.takePresses();
@@ -191,6 +200,7 @@ export class Game {
     this.car.reset(this.spawnPos.clone(), this.spawnYaw);
     this.rig.snap();
     this.laps.reset();
+    this.trial?.reset();
     this.lapPrev.copy(this.spawnPos);
     this.indicator = 'off';
     this.setPaused(false);
@@ -308,7 +318,11 @@ export class Game {
 
   private onLapEvents(events: LapEvent[]) {
     for (const e of events) {
-      if (e.type === 'lap') this.showToast(`Lap ${e.lap}  ${formatLap(e.lapMs)}${e.best ? '  · best' : ''}`);
+      const improved = this.trial?.event(e);
+      if (e.type === 'lap') {
+        const label = improved ? (this.trial?.saved ? 'Personal best' : 'Best this session · storage unavailable') : `Lap ${e.lap}`;
+        this.showToast(`${label}  ${formatLap(e.lapMs)}${!this.trial && e.best ? '  · best' : ''}`);
+      }
       else if (e.type === 'missed') this.showToast('Checkpoint missed: lap not counted');
       else if (e.type === 'wrongWay') {
         // only when really driving backwards round the lap, and not every gate: it used to keep re-showing
@@ -353,7 +367,7 @@ export class Game {
     if ((this.opts.track ?? 'valley') === 'city') {
       // city traffic: loops around the blocks; in races only the loops that never touch the circuit
       this.traffic = await Traffic.create(RAPIER, this.world, getCityPlan(), {
-        race: !!this.net,
+        race: !!this.net || !!this.opts.trial,
         max: this.settings.quality === 'low' ? 20 : 40,
         detailed: this.settings.quality !== 'low',
       });
@@ -366,10 +380,18 @@ export class Game {
     // people: spectators, pedestrians, beachgoers (one instanced draw)
     this.people = await People.create(layout, this.track.scenery, 'plan' in this.track ? this.track.plan : undefined, this.settings.quality);
     this.scene.add(this.people.group);
-    this.lighting.attachHeadlights(car.model.root);
     this.laps = new LapTracker(circuitGates(layout));
+    if (this.opts.trial && !this.net) {
+      this.trial = new TimeTrial(`${this.opts.track ?? 'valley'}.${this.carCfg.id}`, layout, this.laps, car.model.root);
+      this.scene.add(this.trial.group);
+    }
+    this.lighting.attachHeadlights(car.model.root);
     this.lapPrev.copy(this.spawnPos);
-    if (this.net) this.attachNet(this.net);
+    if (this.net) {
+      this.raceGate = new CheckpointMarker(layout.roads[0].half);
+      this.scene.add(this.raceGate);
+      this.attachNet(this.net);
+    }
     this.setTimeOfDay(this.opts.time ?? (new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day'));
     if (this.lighting.preset === 'night') this.lights.head = 1; // at night the car starts with dipped beams on
     this.hud.setMap({
@@ -507,6 +529,7 @@ export class Game {
   };
 
   private resetCar() {
+    if (this.trial) return this.restart();
     const t = this.car.physics.body.translation();
     const pose = this.track.layout.resetPose(t.x, t.z);
     this.car.reset(pose.pos, pose.yaw);
@@ -520,7 +543,7 @@ export class Game {
       target > cur ? Math.min(target, cur + up * dt) : Math.max(target, cur - down * dt);
     this.input.throttle = approach(this.input.throttle, k.isDown('accelerate') ? 1 : 0, 5, 10);
     this.input.brake = approach(this.input.brake, k.isDown('brake') ? 1 : 0, 7, 12);
-    this.input.steer = (k.isDown('left') ? 1 : 0) - (k.isDown('right') ? 1 : 0);
+    this.input.steer = ((k.isDown('left') ? 1 : 0) - (k.isDown('right') ? 1 : 0)) || this.touch.steering;
     this.input.handbrake = k.isDown('handbrake');
     this.input.boost = k.isDown('boost');
     for (const { action, shift } of [...this.keys.takePresses(), ...this.touch.takePresses()]) {
@@ -535,6 +558,7 @@ export class Game {
         url.searchParams.set('car', next);
         url.searchParams.set('time', this.lighting.preset);
         url.searchParams.set('track', this.opts.track ?? 'valley');
+        if (this.trial) url.searchParams.set('trial', '1');
         location.assign(url.toString());
       }
       else if (action === 'timeOfDay') {
@@ -636,6 +660,12 @@ export class Game {
     const cp = this.car.renderPos;
     if (cp.distanceTo(this.lapPrev) < 15) this.onLapEvents(this.laps.update(this.lapPrev.x, this.lapPrev.z, cp.x, cp.z, now));
     this.lapPrev.copy(cp);
+    this.trial?.update(this.laps.current(now), cp, this.car.renderQuat);
+    const race = this.net?.me?.race;
+    const next = race && !race.finished && !this.results ? race.cp : undefined;
+    const gate = next === undefined ? undefined : this.laps.gates[next % this.laps.gates.length];
+    this.raceGate?.pointTo(this.track.layout, gate, gate === this.laps.gates[0]);
+    this.raceGate?.faceDriver(cp);
     this.updateLights(dt);
 
     // camera shake: rough ground scales with speed, crashes spike it
@@ -676,6 +706,7 @@ export class Game {
       boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels >= 2,
       lights: this.lights, indicator: this.indicator,
       ...this.hudRace(now),
+      raceTarget: gate && next !== undefined ? { gate, next, count: this.laps.gates.length - 1 } : undefined,
       map: { x: cp.x, z: cp.z, heading: Math.atan2(fwd.x, fwd.z), others: this.remote?.mapDots() },
       stats: { calls: info.calls, triangles: info.triangles },
     });
@@ -689,7 +720,11 @@ export class Game {
     const r = me?.race;
     if (!room || !r) {
       return {
-        lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: L.bestLapMs, lastMs: L.lastLapMs },
+        lap: { started: L.started, lap: L.lap, total: null, currentMs: L.current(now), bestMs: this.trial?.bestMs ?? L.bestLapMs, lastMs: L.lastLapMs },
+        trial: this.trial && {
+          next: L.next, count: L.gates.length - 1, gate: L.gates[L.next % L.gates.length], delta: this.trial.delta,
+          sector: this.trial.sector,
+        },
         position: null,
       };
     }

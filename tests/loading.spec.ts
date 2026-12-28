@@ -6,6 +6,29 @@ type LD = {
   item: (u: string, end?: boolean) => void; done: () => Promise<boolean>; fail: (m: string) => void;
 };
 
+test('menu defers driving code and a failed download can be retried', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(request.url()));
+  const gameModule = /\/src\/game\/Game\.ts(?:\?|$)/;
+  await page.route(gameModule, route => route.abort());
+  await page.goto('/');
+  await expect(page.locator('.mm')).toHaveAttribute('data-loaded', 'sports', { timeout: 30000 });
+  expect(requests.some(url => gameModule.test(url) || url.includes('rapier3d'))).toBe(false);
+  await page.getByTestId('mm-free').click();
+  await expect.poll(() => requests.some(url => gameModule.test(url))).toBe(true);
+  await page.getByRole('button', { name: 'Drive', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not download');
+  await page.unroute(gameModule);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.getByTestId('mm-free')).toBeVisible();
+});
+
+test('entry script failure offers reload before the app starts', async ({ page }) => {
+  await page.route('**/src/main.ts*', route => route.abort());
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Reload' })).toBeVisible();
+});
+
 test('loading screen: progress, labels, LoadingManager tracking, fade out, error state', async ({ page }) => {
   const problems: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });

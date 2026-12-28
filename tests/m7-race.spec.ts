@@ -87,6 +87,7 @@ test('M7: 2-client race — countdown, server-validated lap, positions, finish, 
     await Promise.all([ready(A.page), ready(B.page)]);
     // countdown waits for both games to load, then 3-2-1-GO
     await expect(A.page.getByTestId('countdown')).toHaveText(/^[123]$/, { timeout: 30_000 });
+    await expect(A.page.locator('.race-target')).toContainText('START');
     await A.page.screenshot({ path: 'test-shots/m7-countdown.png' });
     await Promise.all([phase(A.page, 'racing'), phase(B.page, 'racing')]);
 
@@ -102,6 +103,9 @@ test('M7: 2-client race — countdown, server-validated lap, positions, finish, 
     expect(posOf(mid, 'Bob')).toBe(2);
     expect(mid.players.find((p) => p.name === 'Alice')!.race!.cp).toBeGreaterThan(2);
     await expect(A.page.locator('.rb')).toBeVisible();
+    await expect(A.page.locator('.race-target')).toContainText('GATE');
+    await expect(B.page.locator('.race-target')).toContainText('GATE');
+    await expect(B.page.locator('.map circle[stroke="#49ffdf"]')).toBeVisible();
     await B.page.screenshot({ path: 'test-shots/m7-racing-bob.png' });
     await Promise.all([lapA, lapB]);
 
@@ -115,6 +119,7 @@ test('M7: 2-client race — countdown, server-validated lap, positions, finish, 
     expect(res[1].totalMs!).toBeGreaterThan(res[0].totalMs!);
     await expect(A.page.locator('.rs')).toBeVisible();
     await expect(B.page.locator('.rs')).toBeVisible();
+    await expect(A.page.locator('.race-target')).toBeHidden();
     await A.page.screenshot({ path: 'test-shots/m7-results-host.png' });
     await B.page.screenshot({ path: 'test-shots/m7-results-guest.png' });
 
@@ -123,6 +128,7 @@ test('M7: 2-client race — countdown, server-validated lap, positions, finish, 
     await Promise.all([phase(A.page, 'countdown'), phase(B.page, 'countdown')]);
     await expect(A.page.locator('.rs')).toHaveCount(0);
     await expect(B.page.locator('.rs')).toHaveCount(0);
+    await expect(B.page.locator('.race-target')).toContainText('START');
     const again = await room(A.page);
     expect(again.players.every((p) => p.race?.lap === 0 && !p.race.finished)).toBe(true);
     await Promise.all([phase(A.page, 'racing'), phase(B.page, 'racing')]);

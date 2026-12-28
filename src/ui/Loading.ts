@@ -10,6 +10,10 @@ const css = `
 .ld .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.08);overflow:hidden}
 .ld .fill{height:100%;width:0;background:linear-gradient(90deg,#2f7fe0,#5aa9ff);border-radius:3px;transition:width .2s ease}
 .ld .pct{margin-top:8px;color:#6f7a87;font-size:12px;font-variant-numeric:tabular-nums}
+.ld:not([aria-valuenow]) .pct,.ld.err .bar{display:none}
+.ld:not([aria-valuenow]) .fill{width:35%;animation:ld-slide 1.1s ease-in-out infinite alternate}
+@keyframes ld-slide{to{transform:translateX(186%)}}
+@media (prefers-reduced-motion:reduce){.ld:not([aria-valuenow]) .fill{animation:none}}
 .ld.err .fill{background:#e0453a}
 .ld.err .label{color:#ff8a80;white-space:normal}
 .ld button{margin-top:18px;padding:10px 22px;border-radius:10px;border:1px solid #5aa9ff;background:rgba(90,169,255,.15);color:#eef1f5;font:inherit;font-size:14px;cursor:pointer}
@@ -52,6 +56,7 @@ export const Loading = {
     const fill = el.querySelector('.fill') as HTMLElement;
     const pct = el.querySelector('.pct') as HTMLElement;
     lab.textContent = label;
+    el.setAttribute('aria-label', label);
     container.appendChild(el);
     let p = 0;
     let closed = false;
@@ -64,7 +69,10 @@ export const Loading = {
       pct.textContent = `${Math.round(v * 100)} %`;
       el.setAttribute('aria-valuenow', String(Math.round(v * 100)));
       el.dataset.progress = v.toFixed(3);
-      if (text !== undefined) lab.textContent = text;
+      if (text !== undefined) {
+        lab.textContent = text;
+        el.setAttribute('aria-label', text);
+      }
     };
 
     return {
@@ -85,7 +93,10 @@ export const Loading = {
         });
       },
       fail(message: string) {
+        if (closed) return;
         closed = true;
+        el.setAttribute('role', 'alert');
+        for (const name of ['aria-label', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax']) el.removeAttribute(name);
         el.classList.add('err');
         lab.textContent = message;
         const b = document.createElement('button');
@@ -93,6 +104,7 @@ export const Loading = {
         b.textContent = 'Reload';
         b.addEventListener('click', () => location.reload());
         el.querySelector('.box')!.appendChild(b);
+        b.focus();
       },
     };
   },

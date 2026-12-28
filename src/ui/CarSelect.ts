@@ -113,8 +113,14 @@ const css = `
   .cs .label{display:none}
   .cs .sw{width:28px;height:28px;flex:none}
   .cs .seg button{padding:6px 10px;min-height:34px}
-  .cs .go{padding:10px 22px;min-height:44px;font-size:15px}
+  .cs .go{padding:10px 14px;min-height:44px;font-size:15px;white-space:nowrap}
   .cs .back{padding:10px 14px;min-height:44px}
+}
+@media (max-height:520px) and (max-width:755px) and (orientation:landscape){
+  .cs footer{gap:6px;overflow-x:auto}
+  .cs .sw{width:23px;height:23px}
+  .cs .seg button{padding:6px}
+  .cs .back,.cs .go{padding:8px}
 }
 `;
 

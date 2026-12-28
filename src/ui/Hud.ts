@@ -1,4 +1,8 @@
 import type { LightState } from '../vehicles/CarModel.ts';
+import type { SectorResult } from '../racing/TimeTrial.ts';
+import { formatLap } from '../../shared/checkpoints.ts';
+
+type Target = { next: number; count: number; gate: { x: number; z: number } };
 
 /** Everything the HUD shows, gathered by Game each frame. */
 export interface HudData {
@@ -13,6 +17,8 @@ export interface HudData {
   indicator: 'off' | 'left' | 'right' | 'hazard';
   lap: { started: boolean; lap: number; total: number | null; currentMs: number; bestMs: number; lastMs: number };
   position: { pos: number; of: number } | null;
+  trial?: Target & { delta: number | null; sector: SectorResult | null };
+  raceTarget?: Target;
   map: { x: number; z: number; heading: number; others?: { x: number; z: number }[] };
   stats: { calls: number; triangles: number };
 }
@@ -45,8 +51,21 @@ const css = `
 .hud .lapbox .row{display:flex;justify-content:space-between;gap:16px;font-size:12px;color:#9aa4b1;letter-spacing:.06em}
 .hud .lapbox .big{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;color:#eef1f5;letter-spacing:-.5px;margin:2px 0 4px}
 .hud .lapbox b{color:#eef1f5;font-weight:600;font-variant-numeric:tabular-nums}
+.hud .lapbox.trial{background:rgba(7,15,23,.82);min-width:194px}
+.hud .trial .mode{color:#69e8dd;font-weight:750;letter-spacing:.12em}
+.hud .trial .route{border-top:1px solid #ffffff26;margin-top:8px;padding-top:7px;font-weight:650;color:#69e8dd}
+.hud .trial .progress{height:3px;margin:7px 0 3px;background:#ffffff26;border-radius:3px;overflow:hidden}
+.hud .trial .progress i{display:block;background:#69e8dd;height:100%;transition:width .25s}
+.hud .trial .split{margin-top:5px}
+.hud .trial .sector{gap:6px;letter-spacing:0;margin-top:2px}
+.hud .trial .sector b:first-of-type{margin-left:auto}
 .hud .map{position:absolute;right:18px;top:18px;width:176px;height:176px;padding:0;overflow:hidden;border-radius:50%}
 .hud .map svg{width:100%;height:100%;display:block}
+.hud .race-target{position:absolute;right:18px;top:204px;display:flex;gap:9px;align-items:center;background:#08141ce0;padding:7px 12px;border-radius:12px;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.hud .race-target[hidden]{display:none}
+.hud .race-target i{font:normal 18px/1 system-ui}
+.hud .race-target b{color:white}
+.hud.touch .race-target{right:max(8px,env(safe-area-inset-right));top:calc(max(6px,env(safe-area-inset-top)) + 94px);font-size:11px;padding:4px 7px;gap:5px}
 .hud .icons{position:absolute;left:18px;bottom:18px;display:flex;gap:6px;padding:8px 10px}
 .hud .icon{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;opacity:.28;transition:opacity .12s}
 .hud .icon.on{opacity:1}
@@ -68,12 +87,11 @@ const ICONS = {
 
 const PAUSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
 
-/** m:ss.mmm */
-function fmt(ms: number) {
-  if (!ms) return '–:––.–––';
-  const m = Math.floor(ms / 60000);
-  const s = (ms % 60000) / 1000;
-  return `${m}:${s.toFixed(3).padStart(6, '0')}`;
+function showDelta(el: HTMLElement, ms: number | null) {
+  const delta = ms === null ? null : Math.round(ms);
+  const sign = !delta ? '' : delta < 0 ? '−' : '+';
+  el.textContent = delta === null ? '—' : sign + (Math.abs(delta) / 1000).toFixed(3) + ' s';
+  el.style.color = !delta ? '' : delta < 0 ? '#69e8a4' : '#ff927c';
 }
 
 /** Automotive-style HUD: speedometer with rpm arc, gear, nitro, lap timing, minimap, light status, pause. */
@@ -88,6 +106,17 @@ export class Hud {
   private bestEl!: HTMLElement;
   private lastEl!: HTMLElement;
   private posEl!: HTMLElement;
+  private marker?: SVGCircleElement;
+  private raceTarget?: HTMLElement;
+  private markedGate?: Target['gate'];
+  private targetEl!: HTMLElement;
+  private distanceEl!: HTMLElement;
+  private progressEl!: HTMLElement;
+  private splitEl!: HTMLElement;
+  private sectorLabel!: HTMLElement;
+  private sectorTime!: HTMLElement;
+  private sectorDelta!: HTMLElement;
+  private lastSector?: SectorResult | null;
   private fpsEl!: HTMLElement;
   private offroadEl!: HTMLElement;
   private icons: Record<keyof typeof ICONS, HTMLElement> = {} as never;
@@ -220,6 +249,89 @@ export class Hud {
     return [size / 2 - (x - this.mapXf.cx) * s, size / 2 - (z - this.mapXf.cz) * s];
   }
 
+  private updateTrial(t: NonNullable<HudData['trial']>, car: HudData['map']) {
+    if (!this.targetEl) {
+      const box = this.root.querySelector<HTMLElement>('.lapbox')!;
+      box.classList.add('trial');
+      const mode = this.posEl.parentElement!;
+      mode.className = 'mode';
+      mode.textContent = 'TIME TRIAL';
+      box.insertAdjacentHTML('beforeend', `
+        <div class="row split"><span>VS BEST</span><b></b></div>
+        <div class="row sector"><span></span><b></b><b></b></div>
+        <div class="row route"><span></span><b></b></div>
+        <div class="progress"><i></i></div>`);
+      this.targetEl = box.querySelector('.route span')!;
+      this.distanceEl = box.querySelector('.route b')!;
+      this.progressEl = box.querySelector('.progress i')!;
+      this.splitEl = box.querySelector('.split b')!;
+      this.sectorLabel = box.querySelector('.sector span')!;
+      this.sectorTime = box.querySelector('.sector b')!;
+      this.sectorDelta = box.querySelector('.sector b:last-child')!;
+    }
+    const line = !t.next || t.next > t.count;
+    const label = !t.next ? 'CROSS START' : line ? 'FINISH' : `GATE ${t.next} / ${t.count}`;
+    if (this.targetEl.textContent !== label) {
+      this.targetEl.textContent = label;
+      this.targetEl.style.color = line ? '#ffcf3f' : '';
+      this.progressEl.style.width = Math.max(0, t.next - 1) / t.count * 100 + '%';
+    }
+    // Missing the first gate can restart a lap without changing the route label.
+    if (this.lastSector !== t.sector) {
+      this.lastSector = t.sector;
+      showDelta(this.splitEl, t.delta);
+      this.sectorLabel.textContent = t.sector ? `SECTOR ${t.sector.index}` : 'SECTOR';
+      this.sectorTime.textContent = t.sector ? (t.sector.time / 1000).toFixed(3) + ' s' : '';
+      showDelta(this.sectorDelta, t.sector?.delta ?? null);
+    }
+    const distance = Math.round(Math.hypot(car.x - t.gate.x, car.z - t.gate.z)) + ' m';
+    if (this.distanceEl.textContent !== distance) this.distanceEl.textContent = distance;
+  }
+
+  private updateTarget(d: HudData) {
+    const t = d.trial ?? d.raceTarget;
+    if (!t) {
+      if (this.raceTarget) this.raceTarget.hidden = true;
+      if (this.marker) this.marker.style.display = 'none';
+      this.markedGate = undefined;
+      return;
+    }
+    const line = !t.next || t.next > t.count;
+    if (this.markedGate !== t.gate) {
+      this.markedGate = t.gate;
+      if (!this.marker) {
+        this.marker = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        this.marker.setAttribute('r', '7');
+        this.marker.setAttribute('stroke-width', '3');
+        this.marker.setAttribute('fill', '#08141c');
+        this.mapSvg.insertBefore(this.marker, this.mapCar ?? null);
+      }
+      this.marker.style.display = '';
+      const [u, v] = this.toMap(t.gate.x, t.gate.z);
+      this.marker.setAttribute('cx', String(u));
+      this.marker.setAttribute('cy', String(v));
+      this.marker.setAttribute('stroke', line ? '#ffcf3f' : '#49ffdf');
+    }
+    if (!d.raceTarget) return;
+    if (!this.raceTarget) {
+      this.raceTarget = document.createElement('div');
+      this.raceTarget.className = 'race-target';
+      this.raceTarget.innerHTML = '<i>↑</i><span></span><b></b>';
+      this.root.appendChild(this.raceTarget);
+    }
+    const box = this.raceTarget;
+    box.hidden = false;
+    const label = !t.next ? 'START' : line ? 'FINISH' : `GATE ${t.next} / ${t.count}`;
+    const dx = t.gate.x - d.map.x, dz = t.gate.z - d.map.z;
+    const distance = Math.round(Math.hypot(dx, dz)) + ' m';
+    if (box.children[1].textContent !== label) {
+      box.style.color = line ? '#ffcf3f' : '#49ffdf';
+      box.children[1].textContent = label;
+    }
+    if (box.children[2].textContent !== distance) box.children[2].textContent = distance;
+    box.querySelector('i')!.style.transform = `rotate(${d.map.heading - Math.atan2(dx, dz)}rad)`;
+  }
+
   update(dt: number, d: HudData) {
     // fps (smoothed over half a second)
     this.frames++;
@@ -255,11 +367,13 @@ export class Hud {
 
     // lap / timing
     const L = d.lap;
+    if (d.trial) this.updateTrial(d.trial, d.map);
+    this.updateTarget(d);
     this.lapEl.textContent = L.started ? `${L.lap + 1}${L.total ? `/${L.total}` : ''}` : '–';
-    this.lapTimeEl.textContent = L.started ? fmt(L.currentMs) : '0:00.000';
-    this.bestEl.textContent = fmt(L.bestMs);
-    this.lastEl.textContent = fmt(L.lastMs);
-    this.posEl.textContent = d.position ? `${d.position.pos}/${d.position.of}` : '–';
+    this.lapTimeEl.textContent = formatLap(L.started ? L.currentMs : 0);
+    this.bestEl.textContent = L.bestMs ? formatLap(L.bestMs) : '–:––.–––';
+    this.lastEl.textContent = L.lastMs ? formatLap(L.lastMs) : '–:––.–––';
+    if (!d.trial) this.posEl.textContent = d.position ? `${d.position.pos}/${d.position.of}` : '–';
 
     // light icons
     const ind = d.lights;

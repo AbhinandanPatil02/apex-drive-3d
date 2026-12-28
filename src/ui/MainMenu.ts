@@ -6,7 +6,7 @@ import { DEFAULT_BINDINGS, type Action } from '../controls/Keyboard.ts';
 import { loadSettings, saveSettings } from '../config/settings.ts';
 import { PauseMenu } from './PauseMenu.ts';
 
-export type MenuChoice = 'free' | 'multi';
+export type MenuChoice = 'free' | 'multi' | 'trial';
 
 const css = `
 .mm{position:fixed;inset:0;z-index:25;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#eef1f5;background:#07090c;overflow:hidden}
@@ -22,6 +22,8 @@ const css = `
 .mm .item.primary:hover,.mm .item.primary:focus-visible{background:#3b7be3;border-color:#9cc8ff}
 .mm .item[disabled]{opacity:.5;cursor:default;transform:none}
 .mm .item small{font-size:11px;font-weight:600;letter-spacing:.08em;color:#9aa4b1;text-transform:uppercase}
+.mm .item.primary small{color:#fff}
+.mm [data-act=trial] small{color:#69e8dd}
 .mm .foot{position:absolute;right:20px;bottom:14px;color:#6c7682;font-size:12px}
 .mm .about{position:absolute;inset:0;display:none;place-items:center;background:rgba(4,6,10,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .mm .about.open{display:grid}
@@ -29,6 +31,7 @@ const css = `
 .mm .about h2{margin:0 0 10px;color:#eef1f5;font-size:20px}
 .mm .about button{margin-top:14px}
 @media (max-height:520px){.mm .tag{margin:4px 0 10px}.mm .item{min-height:44px;padding:10px 16px;font-size:15px}.mm .col{gap:7px}}
+@media (max-height:412px){.mm .col{gap:5px;max-height:96vh;overflow:auto}.mm .tag,.mm .foot{display:none}.mm .item{min-height:40px;padding:7px 14px}}
 `;
 
 /**
@@ -79,6 +82,7 @@ export class MainMenu {
         <div class="tag">Day &amp; night driving · races with friends</div>
         <button class="item primary" data-act="free" data-testid="mm-free">Free Drive <small>Offline</small></button>
         <button class="item" data-act="multi" data-testid="mm-multi">Multiplayer <small>Up to 6</small></button>
+        <button class="item" data-act="trial" data-testid="mm-trial">Time Trial <small>Race your ghost</small></button>
         <button class="item" data-act="settings" data-testid="mm-settings">Settings</button>
         <button class="item" data-act="controls" data-testid="mm-controls">Controls</button>
         <button class="item" data-act="about" data-testid="mm-about">About</button>
@@ -86,8 +90,9 @@ export class MainMenu {
       <div class="foot">↑ ↓ to choose · Enter to select</div>
       <div class="about" data-testid="mm-about-panel"><div class="card" role="dialog" aria-label="About">
         <h2>Apex Drive 3D</h2>
-        A browser driving game: three cars, a circuit and a hill road through the countryside, day and night lighting,
-        working lights and indicators, and (soon) online races with up to six friends.<br><br>
+        Explore three circuits in four cars, by day or night. Race online with up to six drivers.<br><br>
+        In Time Trial, cross the line and follow the turquoise gates in order.
+        Your fastest lap for each car and track becomes the ghost to beat on this device.<br><br>
         Cars and scenery are modelled procedurally in Blender. Built with Three.js, Rapier physics and the Web Audio API.
         <div><button class="item" data-act="about-close" data-testid="mm-about-close">Close</button></div>
       </div></div>`);
@@ -111,6 +116,7 @@ export class MainMenu {
     this.root.addEventListener('click', (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'free') this.done('free');
+      else if (act === 'trial') this.done('trial');
       else if (act === 'multi') this.done('multi');
       else if (act === 'settings') this.settingsMenu.open(1);
       else if (act === 'controls') this.settingsMenu.open(4);
