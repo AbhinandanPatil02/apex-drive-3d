@@ -73,7 +73,7 @@ function driveLap(page: Page, seconds: number) {
   }, seconds);
 }
 
-test('City race: host picks the map, both load the city, server validates a lap with the city gates', async ({ browser }) => {
+for (const route of [0, 1]) test(`City race route ${route + 1}: both players load the host's course and complete a lap`, async ({ browser }) => {
   test.setTimeout(240_000);
   const A = await player(browser, 'Alice');
   const B = await player(browser, 'Bob');
@@ -86,8 +86,12 @@ test('City race: host picks the map, both load the city, server validates a lap 
     await B.page.waitForTimeout(500);
     expect(await A.page.evaluate(() => (window as any).__client.room.track)).toBe('valley');
     await A.page.evaluate(() => (window as any).__client.setTrack('city'));
+    if (route) await A.page.evaluate(() => (window as any).__client.setTrack('city'));
     await A.page.evaluate(() => (window as any).__client.setLaps(1));
-    await B.page.waitForFunction(() => (window as any).__client.room.track === 'city' && (window as any).__client.room.laps === 1);
+    await B.page.waitForFunction(route => {
+      const room = (window as any).__client.room;
+      return room.track === 'city' && room.route === route && room.laps === 1;
+    }, route);
     await A.page.evaluate(() => (window as any).__client.start());
     await Promise.all([ready(A.page), ready(B.page)]);
     // both on the city grid (main avenue, x = 60)

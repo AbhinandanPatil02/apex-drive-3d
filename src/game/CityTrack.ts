@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadPbrSet } from '../assets/textures.ts';
-import { getCityPlan } from '../config/tracks.ts';
 import { CITY_CURB, TrackLayout } from './trackLayout.ts';
 import { buildTrackPhysics } from './TrackPhysics.ts';
 import { cityColliders, cityScenery } from './cityScenery.ts';
@@ -38,9 +37,9 @@ export class CityTrack {
   private beaconMat = new THREE.MeshBasicMaterial({ name: 'MAT_Beacon', color: 0xff2a1a });
   private shopGlow?: THREE.Mesh;
 
-  constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number) {
+  constructor(R: Rapier, world: RAPIER_NS.World, anisotropy: number, plan: CityPlan) {
     this.group.name = 'City';
-    this.plan = getCityPlan();
+    this.plan = plan;
     this.layout = new TrackLayout(this.plan.world);
     this.scenery = cityScenery(this.plan);
     buildTrackPhysics(R, world, this.layout, this.scenery, cityColliders(this.plan));

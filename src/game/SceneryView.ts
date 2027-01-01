@@ -55,7 +55,7 @@ export class SceneryView {
   /** street-lamp lens materials (night preset turns their emission up) */
   readonly lampMaterials: THREE.MeshStandardMaterial[] = [];
   readonly gantryMaterials: THREE.MeshStandardMaterial[] = [];
-  private lodSets: { levels: THREE.InstancedMesh[][]; items: Placement[]; levelOf: Int8Array }[] = [];
+  private lodSets: { levels: THREE.InstancedMesh[][]; items: Placement[]; levelOf: Int8Array; tyreStacks: boolean }[] = [];
   private lodTimer = 0;
   private readonly uniqueCounts: Record<string, number> = {};
   private readonly m = new THREE.Matrix4();
@@ -181,12 +181,16 @@ export class SceneryView {
         const lod = parts.get(asset + suffix);
         if (lod) levels.push(lod.map((part) => this.instanced(asset + suffix, part, items.length, false, tinted)));
       }
+      // Each rail end has two 672-triangle crash cushions. Cull distant
+      // stacks while keeping the rails, light strips and collision shapes.
+      const tyreStacks = asset === 'SM_TyreStack';
+      if (tyreStacks) levels.push([]);
       if (levels.length === 1) {
         nearMeshes.forEach((im) => items.forEach((it, i) => this.place(im, i, it, tinted)));
         nearMeshes.forEach((im) => this.finish(im, items.length));
         continue;
       }
-      this.lodSets.push({ levels, items, levelOf: new Int8Array(items.length).fill(-1) });
+      this.lodSets.push({ levels, items, levelOf: new Int8Array(items.length).fill(-1), tyreStacks });
     }
   }
 
@@ -240,7 +244,8 @@ export class SceneryView {
       set.items.forEach((it, i) => {
         const dd = (it.x - camPos.x) ** 2 + (it.z - camPos.z) ** 2;
         let l = 0;
-        while (l < last && dd >= d2[l]) l++;
+        if (set.tyreStacks) l = dd > (this.low ? 110 : 250) ** 2 ? 1 : 0;
+        else while (l < last && dd >= d2[l]) l++;
         lv[i] = l;
         if (l !== set.levelOf[i]) changed = true;
       });

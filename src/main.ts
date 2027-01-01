@@ -7,7 +7,7 @@ import { CarSelect, type CarPick } from './ui/CarSelect.ts';
 import { Lobby } from './ui/Lobby.ts';
 import { Loading, trackLoads } from './ui/Loading.ts';
 import { NetClient } from './net/NetClient.ts';
-import { normalizeCode, isValidCode } from '../shared/protocol.ts';
+import { normalizeCode, isValidCode, ROUTES, type Route } from '../shared/protocol.ts';
 import { landscapeOnFirstTap } from './ui/landscape.ts';
 import { isTrackId, type TrackId } from './config/tracks.ts';
 
@@ -34,7 +34,7 @@ function prepareGame() {
 }
 
 /** Build and start a game behind the loading screen (car GLBs, sky and track report progress). */
-async function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient, track: TrackId = 'valley', trial = false) {
+async function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfDay, net?: NetClient, track: TrackId = 'valley', trial = false, route: Route = 0) {
   const cfg = structuredClone(CARS[carId] ?? SPORTS);
   if (paint) cfg.paint = paint;
   const l = Loading.show(document.body, 'Loading driving physics and tracks…');
@@ -45,7 +45,7 @@ async function launch(carId: string, paint: PaintSpec | undefined, time: TimeOfD
     l.set(0.1, net ? `Joining room ${net.code}` : `Loading ${cfg.name}`);
     const untrack = trackLoads(THREE.DefaultLoadingManager, l, 0.1, 0.85);
     try {
-      const game = new Game(app, cfg, { time, net, track, trial });
+      const game = new Game(app, cfg, { time, net, track, trial, route });
       await game.init();
       l.set(0.95, 'Starting engines');
       game.start();
@@ -69,7 +69,7 @@ function startupError(err: unknown) {
 
 /** Online: the lobby resolved (host pressed Start) → drive with the room's client. */
 export function startMultiplayer(client: NetClient, carId: string, paint: PaintSpec | undefined, time: TimeOfDay = 'day', track: TrackId = 'valley') {
-  launch(carId, paint, time, client, track);
+  launch(carId, paint, time, client, client.room?.track ?? track, false, client.room?.route);
 }
 
 if (import.meta.env.DEV) {
@@ -105,7 +105,7 @@ async function menuFlow() {
     } catch {
       // storage unavailable: the pick just isn't remembered
     }
-    launch(pick.carId, pick.paint, pick.time, undefined, pick.track ?? 'valley', trial);
+    launch(pick.carId, pick.paint, pick.time, undefined, pick.track, trial, pick.route);
     return;
   }
 }
@@ -118,7 +118,8 @@ async function start() {
   } else if (['car', 'time', 'drive', 'track', 'trial'].some(key => params.has(key))) {
     // Direct links skip the menus (tests, the V car switch, shared links).
     const t = params.get('track');
-    return launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day', undefined, isTrackId(t) ? t : 'valley', params.has('trial'));
+    const route = ROUTES.find(r => String(r + 1) === params.get('route'));
+    return launch(params.get('car') ?? 'sports', undefined, params.get('time') === 'night' ? 'night' : 'day', undefined, isTrackId(t) ? t : 'valley', params.has('trial'), route);
   }
   await menuFlow();
 }

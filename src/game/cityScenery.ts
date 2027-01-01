@@ -1,4 +1,4 @@
-// City scenery placements (street lights, corner chevrons, start gantry, park trees) and building colliders.
+// City scenery placements (street lights, corner barriers, start gantry, park trees) and building colliders.
 // Node-safe: physics tests build the same colliders as the game.
 import type { CityPlan } from './cityGen.ts';
 import type { Placement } from './scenery.ts';
@@ -59,7 +59,7 @@ export function cityScenery(plan: CityPlan): Placement[] {
     }
   });
 
-  // chevrons on the outside of every circuit corner, facing the approaching car
+  // Barriers on the outside of each circuit corner.
   const nodes = plan.spec.circuit;
   const n = nodes.length;
   for (let k = 0; k < n; k++) {
@@ -74,15 +74,15 @@ export function cityScenery(plan: CityPlan): Placement[] {
     if (Math.abs(cross) < 1e-6) continue;
     const wIn = legWidth(plan, A, P);
     const wOut = legWidth(plan, P, C);
-    const left = [din[1], -din[0]];
-    const turnLeft = dout[0] * left[0] + dout[1] * left[1] > 0;
-    for (const extra of [-1.6, 1.6]) {
-      const ahead = wOut / 2 + 2.2;
-      const lat = wIn / 2 + 2.2 + extra + 1.6;
+    // Two concrete sections on the far sidewalk. Leave all crossing lanes open.
+    const yaw = Math.atan2(-din[0], -din[1]);
+    for (const extra of [2, 5]) {
+      const ahead = wOut / 2 + 1.9;
+      const lat = wIn / 2 + extra;
       const x = P[0] + din[0] * ahead - dout[0] * lat;
       const z = P[1] + din[1] * ahead - dout[1] * lat;
       if (!inBlock(x, z, 0.4)) continue;
-      put(turnLeft ? 'SM_Sign_ChevronL' : 'SM_Sign_ChevronR', x, z, Math.atan2(-din[0], -din[1]));
+      put('SM_Barrier', x - din[0] * 1.4, z - din[1] * 1.4, yaw);
     }
   }
 

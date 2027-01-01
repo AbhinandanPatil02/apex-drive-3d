@@ -375,10 +375,27 @@ export class TrackLayout {
       }
       let j = i;
       while (j < n && out[j] === out[i]) j++;
-      if (j - i < 12) for (let k = i; k < j; k++) out[k] = 0;
+      if (j - i < 12) {
+        for (let k = i; k < j; k++) out[k] = 0;
+      } else {
+        // Guard the outside opposite each inside kerb. Merge nearby sections
+        // with authored rails so the renderer and Rapier share one continuous run.
+        const side = out[i] > 0 ? -1 : 1;
+        const section: RailSection = { road: ri, side, from: road.tOf(i), to: road.tOf(j) };
+        const gap = 10 / road.length;
+        for (let k = this.rails.length - 1; k >= 0; k--) {
+          const r = this.rails[k];
+          if (r.road !== ri || r.side !== side || r.from > section.to + gap || r.to < section.from - gap) continue;
+          section.from = Math.min(section.from, r.from);
+          section.to = Math.max(section.to, r.to);
+          this.rails.splice(k, 1);
+        }
+        this.rails.push(section);
+      }
       i = j;
     }
     road.kerb = out;
+    this.rails.sort((a, b) => a.road - b.road || a.from - b.from);
   }
 
   /** Packed sample ids around (x, z) within ≥36 m. */
@@ -411,10 +428,11 @@ export class TrackLayout {
   }
 
   /** Nearest road centreline sample within ~36 m (null if further away). */
-  nearest(x: number, z: number): { road: number; index: number; dist: number; t: number } | null {
+  nearest(x: number, z: number, onlyRoad?: number): { road: number; index: number; dist: number; t: number } | null {
     let best = -1;
     let bestD = Infinity;
     for (const v of this.candidates(x, z)) {
+      if (onlyRoad !== undefined && (v >>> 20) !== onlyRoad) continue;
       const p = this.roads[v >>> 20].samples[v & 0xfffff];
       const d = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (d < bestD) {

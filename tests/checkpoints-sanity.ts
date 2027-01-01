@@ -2,6 +2,9 @@
 import { LapTracker, crossGate, type LapEvent } from '../shared/checkpoints.ts';
 import { circuitGates } from '../src/racing/trackCheckpoints.ts';
 import { TrackLayout } from '../src/game/trackLayout.ts';
+import { TRACK_IDS, worldData } from '../src/config/tracks.ts';
+import { ROUTES } from '../shared/protocol.ts';
+import variants from '../shared/routeGates.json' with { type: 'json' };
 
 let fails = 0;
 const check = (name: string, ok: boolean, info = '') => {
@@ -82,13 +85,39 @@ check('lap under the minimum time rejected', fast.lap === 0 && evs.some((e) => e
   const same = baked.length === live.length && baked.every((g, i) => Math.hypot(g.x - live[i].x, g.z - live[i].z) < 0.01);
   check('shared/circuitGates.json matches the track (else: node tools/gen-gates.ts)', same);
   const { TrackLayout: TL } = await import('../src/game/trackLayout.ts');
-  const { worldData } = await import('../src/config/tracks.ts');
   const cityBaked = JSON.parse(readFileSync(new URL('../shared/cityGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
   const cityLive = circuitGates(new TL(worldData('city')));
   const beachBaked = JSON.parse(readFileSync(new URL('../shared/beachGates.json', import.meta.url), 'utf8')) as { x: number; z: number }[];
   const beachLive = circuitGates(new TL(worldData('beach')));
   check(`shared/beachGates.json matches the beach circuit (${beachLive.length} gates)`, beachBaked.length === beachLive.length && beachBaked.every((g, i) => Math.hypot(g.x - beachLive[i].x, g.z - beachLive[i].z) < 0.01));
   check(`shared/cityGates.json matches the city circuit (${cityLive.length} gates)`, cityBaked.length === cityLive.length && cityBaked.every((g, i) => Math.hypot(g.x - cityLive[i].x, g.z - cityLive[i].z) < 0.01));
+}
+
+for (const track of TRACK_IDS) {
+  for (const route of ROUTES.slice(1)) {
+    const course = new TrackLayout(worldData(track, route));
+    const live = circuitGates(course);
+    const baked = variants[track][route - 1];
+    const label = `${track} route ${route + 1}`;
+    check(`${label} server gates match`, baked.length === live.length && baked.every((g, i) =>
+      Math.hypot(g.x - live[i].x, g.z - live[i].z, g.dx - live[i].dx, g.dz - live[i].dz) < .002 && g.half === live[i].half));
+    const tracker = new LapTracker(baked);
+    const pts = course.circuit.samples;
+    let prev = pts.at(-2)!;
+    let ms = 0;
+    for (const p of [pts.at(-1)!, ...pts, pts[0], pts[1]]) {
+      tracker.update(prev.x, prev.z, p.x, p.z, ms += 40);
+      prev = p;
+    }
+    check(`${label} centreline completes a lap`, tracker.lap === 1);
+    if (track !== 'city') {
+      check(`${label} guardrails clear of the roadway`, course.rails.length > 0 && course.rails.every(r =>
+        course.railPath(r).every(p => {
+          const near = course.nearest(p.x, p.z)!;
+          return near.dist > course.roads[near.road].half + 1;
+        })));
+    }
+  }
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall checkpoint checks passed');

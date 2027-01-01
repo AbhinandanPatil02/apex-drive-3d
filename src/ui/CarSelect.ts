@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { TRACKS, TRACK_IDS, type TrackId } from '../config/tracks.ts';
+import { isTrackId, ROUTE_NAMES, TRACKS, TRACK_IDS, worldData, type TrackId } from '../config/tracks.ts';
+import { ROUTES, nextRoute, type Route } from '../../shared/protocol.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CARS, CAR_ORDER, type CarConfig } from '../config/cars.ts';
 import { CarModel, type PaintSpec } from '../vehicles/CarModel.ts';
@@ -12,6 +13,24 @@ export interface CarPick {
   time: TimeChoice;
   /** map (Free Drive); undefined = Kestrel Valley */
   track?: TrackId;
+  route?: Route;
+}
+
+// Match the HUD orientation and spline without building terrain in the showroom.
+function routePreview(track: TrackId, route: Route) {
+  const nodes = worldData(track, route).roads[0].points;
+  const curve = new THREE.CatmullRomCurve3(nodes.map(([x,z]) => new THREE.Vector3(-x, -z, 0)), true);
+  const points = curve.getPoints(240);
+  const bounds = new THREE.Box3().setFromPoints(points);
+  const { x, y } = bounds.getCenter(new THREE.Vector3());
+  const scale = 50 / Math.max(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y);
+  const path = points.map(p => `${(30 + (p.x-x)*scale).toFixed(1)},${(30 + (p.y-y)*scale).toFixed(1)}`);
+  const [cx, cy] = path[0].split(',');
+  return `<svg viewBox="0 0 60 60" aria-hidden="true">
+    <path d="M${path.join(' ')}Z" fill="none" stroke="#70baff" stroke-width="2.5" stroke-linejoin="round"/>
+    <circle cx="${cx}" cy="${cy}" r="3" fill="#ffbc50"/></svg>
+    <div><small>ROUTE ${route + 1} / ${ROUTES.length} · ${(curve.getLength()/1000).toFixed(2)} KM</small>
+    <strong>${ROUTE_NAMES[track][route]}</strong>Tap the selected map to change</div>`;
 }
 
 interface Swatch {
@@ -87,6 +106,10 @@ const css = `
 .cs .seg{display:flex;background:#1a1f27;border-radius:10px;padding:3px}
 .cs .seg button{background:none;border:0;color:#9aa4b1;font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:36px}
 .cs .seg button.on{background:#2b3442;color:#eef1f5}
+.cs .preview{position:absolute;bottom:100%;left:28px;display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid #ffffff20;border-radius:12px;background:#0e1116e6;color:#b9c3d0;font-size:12px;pointer-events:none}
+.cs .preview svg{width:60px}
+.cs .preview small{color:#70baff;font-weight:650;letter-spacing:.08em}
+.cs .preview strong{display:block;color:white;font-size:17px;margin:2px 0}
 .cs .go{margin-left:auto;background:#2f6fd6;border:0;color:#fff;font:inherit;font-size:16px;font-weight:600;padding:14px 34px;border-radius:12px;cursor:pointer;min-height:52px}
 .cs .go:hover{background:#3b7be3}
 .cs .back{background:none;border:1px solid rgba(255,255,255,.15);color:#cfd5dd;font:inherit;font-size:14px;padding:12px 18px;border-radius:12px;cursor:pointer;min-height:48px}
@@ -96,6 +119,12 @@ const css = `
   .cs .card{padding:10px}
   .cs .card p,.cs .stats{display:none}
   .cs footer{padding:12px 16px 16px;gap:12px}
+  .cs .preview{left:12px;padding:5px 8px;gap:6px;font-size:10px}
+  .cs .preview svg{width:44px}
+  .cs .preview strong{font-size:13px}
+}
+@media (max-width:760px) and (orientation:portrait){
+  .cs .preview{position:static}
 }
 /* phones in landscape: one thin row of cards on top, one control row at the bottom, the car in between */
 @media (max-height:520px) and (orientation:landscape){
@@ -118,6 +147,7 @@ const css = `
 }
 @media (max-height:520px) and (max-width:755px) and (orientation:landscape){
   .cs footer{gap:6px;overflow-x:auto}
+  .cs .preview{position:fixed;bottom:64px}
   .cs .sw{width:23px;height:23px}
   .cs .seg button{padding:6px}
   .cs .back,.cs .go{padding:8px}
@@ -153,6 +183,8 @@ export class CarSelect {
   private swatch = 0;
   private time: TimeChoice;
   private track: TrackId;
+  private route: Route;
+  private preview = document.createElement('div');
   private trackEls = new Map<TrackId, HTMLButtonElement>();
   private cards = new Map<string, HTMLElement>();
   private swatchEls: HTMLButtonElement[] = [];
@@ -170,7 +202,8 @@ export class CarSelect {
     this.canGoBack = back;
     this.carId = initial.carId && CARS[initial.carId] ? initial.carId : CAR_ORDER[0];
     this.time = initial.time ?? 'day';
-    this.track = initial.track ?? 'valley';
+    this.track = isTrackId(initial.track) ? initial.track : 'valley';
+    this.route = ROUTES.find(r => r === initial.route) ?? 0;
     if (initial.paint) {
       const i = SWATCHES.findIndex((s) => s.paint?.color === initial.paint!.color);
       this.swatch = i >= 0 ? i : 0;
@@ -206,7 +239,7 @@ export class CarSelect {
 
   /** current pick (tests / debugging) */
   get pick(): CarPick {
-    return { carId: this.carId, paint: SWATCHES[this.swatch].paint, time: this.time, track: this.track };
+    return { carId: this.carId, paint: SWATCHES[this.swatch].paint, time: this.time, track: this.track, route: this.route };
   }
 
   private buildStudio() {
@@ -315,7 +348,9 @@ export class CarSelect {
       b.title = `${TRACKS[id].name}: ${TRACKS[id].blurb}`;
       b.dataset.track = id;
       b.addEventListener('click', () => {
+        this.route = id === this.track ? nextRoute(this.route) : 0;
         this.track = id;
+        this.preview.innerHTML = routePreview(id, this.route);
         this.refreshUi();
       });
       mseg.appendChild(b);
@@ -327,7 +362,12 @@ export class CarSelect {
     go.textContent = this.opts.confirm ?? 'Drive';
     go.addEventListener('click', () => this.done(this.pick));
     footer.append(paint);
-    if (!this.opts.noTime) footer.append(map, time);
+    if (!this.opts.noTime) {
+      this.preview.className = 'preview';
+      this.preview.setAttribute('aria-live', 'polite');
+      this.preview.innerHTML = routePreview(this.track, this.route);
+      footer.append(map, time, this.preview);
+    }
     footer.append(go);
     this.root.append(header, side, footer);
     this.refreshUi();
@@ -337,7 +377,10 @@ export class CarSelect {
     for (const [id, el] of this.cards) el.classList.toggle('on', id === this.carId);
     this.swatchEls.forEach((el, i) => el.classList.toggle('on', i === this.swatch));
     for (const [t, el] of this.timeEls) el.classList.toggle('on', t === this.time);
-    for (const [t, el] of this.trackEls) el.classList.toggle('on', t === this.track);
+    for (const [t, el] of this.trackEls) {
+      el.classList.toggle('on', t === this.track);
+      el.setAttribute('aria-pressed', String(t === this.track));
+    }
   }
 
   private selectCar(id: string) {

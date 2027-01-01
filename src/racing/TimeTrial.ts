@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import type { LapEvent, LapTracker } from '../../shared/checkpoints.ts';
-import type { TrackLayout } from '../game/trackLayout.ts';
-import { CheckpointMarker } from './CheckpointMarker.ts';
 
 // Milliseconds, centimetres and quaternion components scaled by 10000.
 type Pose = [number, number, number, number, number, number, number, number];
@@ -41,7 +39,6 @@ export class TimeTrial {
   private tint = new THREE.MeshBasicMaterial({
     color: 0x66deff, transparent: true, depthWrite: false, toneMapped: false,
   });
-  private gate: CheckpointMarker;
   private best?: RecordLap;
   private poses: Pose[] = [];
   private splits: number[] = [];
@@ -49,15 +46,13 @@ export class TimeTrial {
   private target = new THREE.Vector3();
   private rotation = new THREE.Quaternion();
   private key: string;
-  private layout: TrackLayout;
   private laps: LapTracker;
   delta: number | null = null;
   sector: SectorResult | null = null;
   saved = true;
 
-  constructor(key: string, layout: TrackLayout, laps: LapTracker, model: THREE.Group) {
+  constructor(key: string, laps: LapTracker, model: THREE.Group) {
     this.key = 'apex-drive-3d.trial.v1.' + key;
-    this.layout = layout;
     this.laps = laps;
     this.best = load(this.key, laps.gates.length - 1);
     this.ghost = model.clone();
@@ -69,8 +64,7 @@ export class TimeTrial {
       }
     });
     this.ghost.visible = false;
-    this.gate = new CheckpointMarker(layout.roads[0].half);
-    this.group.add(this.ghost, this.gate);
+    this.group.add(this.ghost);
   }
 
   get bestMs() { return this.best?.time ?? 0; }
@@ -118,9 +112,6 @@ export class TimeTrial {
   }
 
   update(ms: number, pos: THREE.Vector3, q: THREE.Quaternion) {
-    const index = this.laps.next % this.laps.gates.length;
-    this.gate.pointTo(this.layout, this.laps.gates[index], index === 0);
-    this.gate.faceDriver(pos);
     if (!this.laps.started) return;
 
     // Bound memory even if the player parks. Sample long laps more sparsely.

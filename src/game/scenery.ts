@@ -133,28 +133,16 @@ export function buildScenery(L: TrackLayout) {
     }
   }
 
-  // --- corner furniture on the circuit from kerb runs: chevrons on the outside, braking boards before
+  // --- braking boards before corners
   const c = L.circuit;
   const n = c.samples.length;
-  const runs: { from: number; to: number; side: number }[] = [];
+  const runs: { from: number; side: number }[] = [];
   for (let i = 0; i < n; i++) {
-    if (c.kerb[i] && !c.kerb[(i - 1 + n) % n]) {
-      let j = i;
-      while (c.kerb[(j + 1) % n] === c.kerb[i] && j - i < n) j++;
-      runs.push({ from: i, to: j, side: c.kerb[i] });
+    if (c.kerb[i] && c.kerb[i] !== c.kerb[(i - 1 + n) % n]) {
+      runs.push({ from: i, side: c.kerb[i] });
     }
   }
   for (const r of runs) {
-    const mid = Math.round((r.from + r.to) / 2) % n;
-    const off = -r.side * (c.half + 4.2);
-    for (const k of [-12, 0, 12]) {
-      const i = (mid + k + n) % n;
-      const p = c.samples[i];
-      const l = c.left(i);
-      const t = c.tangents[i];
-      // left-hand corner (kerb on the left) shows "<<" (ChevronR asset), right-hand ">>" (ChevronL)
-      put(r.side > 0 ? 'SM_Sign_ChevronR' : 'SM_Sign_ChevronL', p.x + l.x * off, p.z + l.z * off, faceAgainst(t.x, t.z), 1, 0.5, 0.02);
-    }
     // braking boards if the approach is straight for 220 m+
     let turn = 0;
     for (let k = 20; k <= 300; k += 10) {

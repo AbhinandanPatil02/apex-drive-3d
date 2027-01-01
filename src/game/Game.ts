@@ -17,7 +17,8 @@ import { Wildlife } from './Wildlife.ts';
 import { Cine } from './Cine.ts';
 import { People } from './People.ts';
 import { SWATCHES } from '../ui/CarSelect.ts';
-import { getCityPlan } from '../config/tracks.ts';
+import type { Route } from '../../shared/protocol.ts';
+import { turnLights } from './turnLights.ts';
 import type { TrackId } from '../config/tracks.ts';
 import { Hud } from '../ui/Hud.ts';
 import { PauseMenu } from '../ui/PauseMenu.ts';
@@ -28,6 +29,7 @@ import { WorldAudio, type BirdInfo } from '../audio/WorldAudio.ts';
 import { LapTracker, formatLap, type LapEvent } from '../../shared/checkpoints.ts';
 import { TimeTrial } from '../racing/TimeTrial.ts';
 import { CheckpointMarker } from '../racing/CheckpointMarker.ts';
+import { TurnMarker } from '../racing/TurnMarker.ts';
 import { circuitGates } from '../racing/trackCheckpoints.ts';
 import type { NetClient } from '../net/NetClient.ts';
 import { RemoteCars } from '../net/RemoteCars.ts';
@@ -50,6 +52,8 @@ export class Game {
   private events!: RAPIER.EventQueue;
   private car!: Car;
   private track!: DriveWorld;
+  private turnLights!: ReturnType<typeof turnLights>;
+  private turnMarker!: TurnMarker;
   private traffic?: Traffic;
   /** birds + aircraft (C2) */
   private wildlife?: Wildlife;
@@ -104,7 +108,7 @@ export class Game {
   private pauseStart = 0;
   private lapPrev = new THREE.Vector3();
 
-  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void; track?: TrackId; trial?: boolean } = {}) {
+  constructor(private container: HTMLElement, private carCfg: CarConfig = structuredClone(SPORTS), private opts: { time?: TimeOfDay; net?: NetClient; onLeave?: () => void; track?: TrackId; route?: Route; trial?: boolean } = {}) {
     this.renderer = new THREE.WebGLRenderer({ antialias: GFX.msaa, powerPreference: 'high-performance' });
     initTextures(this.renderer); // KTX2 transcoder; before the track loads its materials
     this.post = new PostFx(this.renderer, this.scene, this.camera);
@@ -155,6 +159,7 @@ export class Game {
   setTimeOfDay(t: TimeOfDay) {
     this.lighting.setPreset(t);
     this.track.setNight(t === 'night');
+    this.turnLights.material.color.setRGB(.2, .59, .72).multiplyScalar(t === 'night' ? 1.6 : 1);
     this.traffic?.setNight(t === 'night');
     this.wildlife?.setNight(t === 'night');
     this.audio.setAmbience(t);
@@ -348,9 +353,14 @@ export class Game {
     this.events = new RAPIER.EventQueue(true);
     this.lighting = new Lighting(this.scene, { shadowMapSize: SHADOW_MAP_SIZE[this.settings.shadows] });
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    this.track = createWorld(this.opts.track ?? 'valley', RAPIER, this.world, aniso);
+    const trackId = this.opts.track ?? 'valley';
+    const route = this.opts.route ?? 0;
+    this.track = createWorld(trackId, RAPIER, this.world, aniso, route);
     this.scene.add(this.track.group);
     const layout = this.track.layout;
+    this.turnLights = turnLights(layout, this.track.scenery);
+    this.turnMarker = new TurnMarker(layout);
+    this.track.group.add(this.turnLights, this.turnMarker);
     // online: each player starts in their own grid box
     this.net = this.opts.net;
     const slots = layout.gridSlots();
@@ -364,34 +374,36 @@ export class Game {
     ]);
     this.car = car;
     this.scene.add(car.model.root);
-    if ((this.opts.track ?? 'valley') === 'city') {
+    const plan = 'plan' in this.track ? this.track.plan : undefined;
+    if (plan) {
       // city traffic: loops around the blocks; in races only the loops that never touch the circuit
-      this.traffic = await Traffic.create(RAPIER, this.world, getCityPlan(), {
+      this.traffic = await Traffic.create(RAPIER, this.world, plan, {
         race: !!this.net || !!this.opts.trial,
         max: this.settings.quality === 'low' ? 20 : 40,
         detailed: this.settings.quality !== 'low',
       });
       this.scene.add(this.traffic.group);
     }
-    const trackId = this.opts.track ?? 'valley';
-    this.wildlife = new Wildlife(trackId, layout, trackId === 'city' ? getCityPlan() : undefined);
+    this.wildlife = new Wildlife(trackId, layout, plan);
     this.wildlife.setLowDetail(this.settings.quality === 'low');
     this.scene.add(this.wildlife.group);
     // people: spectators, pedestrians, beachgoers (one instanced draw)
-    this.people = await People.create(layout, this.track.scenery, 'plan' in this.track ? this.track.plan : undefined, this.settings.quality);
+    this.people = await People.create(layout, this.track.scenery, plan, this.settings.quality);
     this.scene.add(this.people.group);
     this.laps = new LapTracker(circuitGates(layout));
     if (this.opts.trial && !this.net) {
-      this.trial = new TimeTrial(`${this.opts.track ?? 'valley'}.${this.carCfg.id}`, layout, this.laps, car.model.root);
+      // Preserve existing personal bests on the original layouts.
+      const course = route ? `${trackId}.route${route + 1}` : trackId;
+      this.trial = new TimeTrial(`${course}.${this.carCfg.id}`, this.laps, car.model.root);
       this.scene.add(this.trial.group);
     }
     this.lighting.attachHeadlights(car.model.root);
     this.lapPrev.copy(this.spawnPos);
-    if (this.net) {
+    if (this.net || this.trial) {
       this.raceGate = new CheckpointMarker(layout.roads[0].half);
       this.scene.add(this.raceGate);
-      this.attachNet(this.net);
     }
+    if (this.net) this.attachNet(this.net);
     this.setTimeOfDay(this.opts.time ?? (new URLSearchParams(location.search).get('time') === 'night' ? 'night' : 'day'));
     if (this.lighting.preset === 'night') this.lights.head = 1; // at night the car starts with dipped beams on
     this.hud.setMap({
@@ -558,6 +570,7 @@ export class Game {
         url.searchParams.set('car', next);
         url.searchParams.set('time', this.lighting.preset);
         url.searchParams.set('track', this.opts.track ?? 'valley');
+        if (this.opts.route) url.searchParams.set('route', String(this.opts.route + 1));
         if (this.trial) url.searchParams.set('trial', '1');
         location.assign(url.toString());
       }
@@ -664,8 +677,6 @@ export class Game {
     const race = this.net?.me?.race;
     const next = race && !race.finished && !this.results ? race.cp : undefined;
     const gate = next === undefined ? undefined : this.laps.gates[next % this.laps.gates.length];
-    this.raceGate?.pointTo(this.track.layout, gate, gate === this.laps.gates[0]);
-    this.raceGate?.faceDriver(cp);
     this.updateLights(dt);
 
     // camera shake: rough ground scales with speed, crashes spike it
@@ -691,6 +702,13 @@ export class Game {
       cockpit: this.carCfg.cameras.cockpit, hood: this.carCfg.cameras.hood,
     });
     this.cine?.applyCamera();
+    this.camera.updateMatrixWorld();
+    const progress = this.trial ? this.laps.next : next;
+    const target = progress === undefined ? undefined : this.laps.gates[progress % this.laps.gates.length];
+    const title = !progress ? 'START' : target === this.laps.gates[0] ? 'FINISH' : 'CHECKPOINT';
+    this.raceGate?.update(this.track.layout, target, title, cp, this.camera);
+    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.renderQuat);
+    if (!this.cine) this.turnMarker.update(cp, fwd);
     this.lighting.follow(this.car.renderPos);
     this.track.update(dt, this.camera.position);
     this.crashFlash.style.opacity = String(Math.min(1, p.crash * 1.2));
@@ -700,7 +718,6 @@ export class Game {
     }
     this.post.render(dt);
     const info = this.renderer.info.render;
-    const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.car.renderQuat);
     this.hud.update(dt, {
       speedKmh: p.speedKmh, gear: p.gear, rpm: p.rpm, redline: this.carCfg.engine.redlineRpm,
       boost: p.boost, boosting: p.boosting, offroad: p.offroadWheels >= 2,

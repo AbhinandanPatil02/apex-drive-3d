@@ -14,9 +14,7 @@ Saltwind Bay by day or night, chase a personal best or race online in private ro
   presets.
 - **Multiplayer:** a Cloudflare Worker with one Durable Object per room. The server checks checkpoints and lap times.
 
-> **Status:** milestones M0–M8 are done (see [PROGRESS.md](PROGRESS.md)). **It is not deployed yet.**
-> Multiplayer has been verified only on this machine, with `wrangler dev` as the local server. Deployment (M9) needs
-> your Cloudflare and GitHub accounts; see [M9: deploy](#m9-deploy-what-you-need-to-provide).
+[Play Apex Drive 3D](https://apex-drive-3d.mrsinchan002.workers.dev) · [Project history](PROGRESS.md)
 
 ## Run it
 
@@ -42,6 +40,10 @@ From the main menu:
 - **Settings** has graphics, camera, audio and key bindings.
 
 Car select lets you pick the car, paint, map and time of day for solo driving.
+Click the selected **Hills**, **City** or **Beach** button again to cycle through three routes.
+The preview shows the shape and length of the selected circuit. Route 1 is the original layout.
+You can also open a specific route with `?track=beach&route=2&time=night`.
+Rows of glowing blue and gold chevrons follow the outside of each bend. In races and time trials, the next gate shows its distance above the road.
 
 ### Time Trial
 
@@ -54,7 +56,7 @@ After a valid lap, a translucent ghost replays your personal best. It fades out 
 **VS BEST** compares your time at the last gate with the same point on that lap. Negative means ahead.
 **SECTOR** shows the time between the last two gates and how much you gained (−) or lost (+) there
 against your best lap. The finish line ends the final sector. Your first lap sets the comparison times.
-Best times, splits and replays are stored in this browser for each car and track, shared between day and night.
+Best times, splits and replays are stored in this browser for each car and route, shared between day and night.
 If storage is unavailable they last for the session. Pausing freezes the solo clock.
 Press **R** or use **Restart** in the pause menu to return to the grid and keep your best.
 
@@ -98,6 +100,7 @@ On desktop you can force the touch controls with `?touch=1`.
 
 Follow the turquoise gates in order. The start and finish are yellow. The minimap, direction arrow
 and straight-line distance show your next checkpoint based on the race server's progress.
+The host can click the selected map again in the lobby to change the route for everyone.
 
 1. Run `npm run dev:mp` (locally) and open the game. Choose **Multiplayer**, type a nickname and pick a car.
 2. Press **Create room**. You get a short room code and become the host.
@@ -108,8 +111,7 @@ and straight-line distance show your next checkpoint based on the race server's 
    room by itself.
 6. **Results:** a podium with times, gaps and best laps. The host can choose **Race again** or **Back to lobby**.
 
-Locally, "friends" means other browser windows or devices on your network. Rooms reachable over the internet need
-the deployment (M9).
+For an online race, create the room on the [live site](https://apex-drive-3d.mrsinchan002.workers.dev) and share its invite link.
 
 ## Settings and quality presets
 
@@ -164,27 +166,24 @@ compressed on the GPU. If one is missing it falls back to the JPG; add `?ktx2=0`
 | `npm run test:mp` | Multiplayer specs only |
 | `npm run test:physics`, `npm run test:logic`, `npm run test:server` | Quick Node checks: vehicle physics, checkpoint and lap logic, room server |
 | `npm run budget` | Asset budgets (see above) |
-| `npm run test:prod` | **Pre-deploy check.** Builds the production game against a production-mode server (wrangler with `ALLOWED_ORIGINS` set), then two browsers create a room, join by invite link and race. At M9, `ALLOWED_ORIGINS` is set to the Pages URL |
+| `npm run test:prod` | **Pre-deploy check.** Builds the production game against a production-mode server (wrangler with `ALLOWED_ORIGINS` set), then two browsers create a room, join by invite link and race. |
 
 Screenshots from test runs go to `test-shots/`.
 
-## M9: deploy (what you need to provide)
+## Deploy to Cloudflare
 
-Not done yet. Animation-9a and I can do the whole deployment once you provide these:
+The game and multiplayer server run on separate Cloudflare Workers. Build the site with the live server URL.
+Deploy the server first when routes or checkpoints change so it can validate the new courses.
 
-1. **A Cloudflare account** (the free plan is enough; Durable Objects with SQLite storage are included). Then type
-   `! .\node_modules\.bin\wrangler.cmd login` in this session once, to sign in in the browser. Its login is stored
-   under `D:\dev-cache\config`, not on C:.
-2. **A GitHub repository** for the code: an empty repo plus `gh auth login`, or tell us its URL.
-3. **A Cloudflare Pages project name** for the game site, e.g. `apex-drive-3d` → `https://apex-drive-3d.pages.dev`.
+```powershell
+$env:VITE_SERVER_URL = 'https://apex-drive-3d-server.mrsinchan002.workers.dev'
+npm run build
+.\node_modules\.bin\wrangler.cmd deploy --config worker/wrangler.jsonc
+.\node_modules\.bin\wrangler.cmd deploy --config wrangler.site.jsonc
+```
 
-What the deployment will do:
-
-- **Multiplayer server:** deploy the Worker from `worker/`.
-- **Game build:** build the game with `VITE_SERVER_URL` pointing at the Worker.
-- **Pages:** publish `dist/` to Pages.
-- **Allowed origins:** set `ALLOWED_ORIGINS` on the Worker to the Pages URL.
-- **Automatic deploys:** optionally a GitHub Action, so every push redeploys.
+The site Worker serves `dist/`. The multiplayer Worker's `ALLOWED_ORIGINS` setting in
+`worker/wrangler.jsonc` must match the live game origin.
 
 ## Project layout
 

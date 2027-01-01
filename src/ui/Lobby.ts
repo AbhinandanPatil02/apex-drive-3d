@@ -1,4 +1,4 @@
-import { TRACKS } from '../config/tracks.ts';
+import { ROUTE_NAMES, TRACKS } from '../config/tracks.ts';
 import { CARS, CAR_ORDER } from '../config/cars.ts';
 import { NetClient, NetError, type NetStatus } from '../net/NetClient.ts';
 import {
@@ -359,6 +359,7 @@ class LobbyScreen {
     list: HTMLUListElement;
     lapsBox: HTMLElement;
     mapBox: HTMLElement;
+    mapLab: HTMLElement;
     ready: HTMLButtonElement;
     start: HTMLButtonElement;
     hint: HTMLElement;
@@ -439,7 +440,7 @@ class LobbyScreen {
     footer.append(leave);
 
     this.root.append(header, this.banner, main, this.err, footer);
-    this.roomEls = { list, lapsBox, mapBox, ready, start, hint, car };
+    this.roomEls = { list, lapsBox, mapBox, mapLab, ready, start, hint, car };
     this.renderRoom();
   }
 
@@ -486,11 +487,13 @@ class LobbyScreen {
     }
     els.mapBox.replaceChildren();
     const track = room.track ?? 'valley';
+    const route = room.route ?? 0;
+    els.mapLab.textContent = `Map · ${ROUTE_NAMES[track][route]} · Route ${route + 1}`;
     for (const id of ROOM_TRACKS) {
       const b = el('button', id === track ? 'on' : undefined, id === 'city' ? 'City' : id === 'beach' ? 'Beach' : 'Hills');
       b.type = 'button';
       b.style.minWidth = '64px';
-      b.title = TRACKS[id].name;
+      b.title = TRACKS[id].name + (host && id === track ? ' · Click again for the next route' : '');
       b.dataset.track = id;
       b.setAttribute('aria-pressed', String(id === track));
       b.disabled = !host;

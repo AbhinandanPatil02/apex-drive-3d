@@ -61,6 +61,13 @@ test('lobby: validation, create, join by link, ready, laps, start resolves both;
   await expect(b.getByRole('button', { name: '2 laps' })).toHaveAttribute('aria-pressed', 'true');
   await expect(b.getByRole('button', { name: '2 laps' })).toBeDisabled();
 
+  // Only the host can cycle a map. The selected layout survives a rejoin.
+  await a.locator('[data-track=city]').click();
+  await expect(b.locator('[data-track=city]')).toBeDisabled();
+  await expect(b.getByText('Map · Downtown · Route 1')).toBeVisible();
+  await a.locator('[data-track=city]').click();
+  await expect(b.getByText('Map · East Loop · Route 2')).toBeVisible();
+
   // B gets ready -> A can start
   await b.getByRole('button', { name: 'Ready' }).click();
   await expect(a.locator('.lb li', { hasText: 'Bob' }).locator('.badge')).toHaveText('READY');
@@ -72,6 +79,7 @@ test('lobby: validation, create, join by link, ready, laps, start resolves both;
   await b.goto(`/dev/lobby.html?room=${code}&rejoin=1`);
   await expect(b.locator('[data-screen=lobby][data-view=room]')).toBeVisible({ timeout: 15_000 });
   await expect(b.locator('.lb li.me')).toHaveAttribute('data-player', bId!);
+  await expect(b.getByText('Map · East Loop · Route 2')).toBeVisible();
   await expect(a.locator('.lb li')).toHaveCount(2);
   if (!(await b.getByRole('button', { name: 'Ready ✓' }).isVisible())) await b.getByRole('button', { name: 'Ready' }).click();
   await expect(a.getByRole('button', { name: 'Start race' })).toBeEnabled({ timeout: 10_000 });

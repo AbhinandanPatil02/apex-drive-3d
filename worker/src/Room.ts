@@ -1,13 +1,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   PROTOCOL_VERSION, MAX_PLAYERS, COUNTDOWN_MS, LOAD_TIMEOUT_MS, FINISH_WINDOW_MS, MIN_LAP_MS, RECONNECT_GRACE_MS, EMPTY_ROOM_TTL_MS, MAX_MESSAGE_BYTES, LAPS_MIN, LAPS_MAX, LAPS_DEFAULT,
-  ERROR_TEXT, cleanNickname, isCarId, isCarState, isRoomTrack, parseJson,
+  ERROR_TEXT, cleanNickname, isCarId, isCarState, isRoomTrack, nextRoute, parseJson, type Route,
   type ClientMsg, type ErrorCode, type PlayerInfo, type RoomInfo, type ServerMsg, type Phase, type CarState, type RaceResult, type RoomTrack,
 } from '../../shared/protocol.ts';
 import { LapTracker, type Gate } from '../../shared/checkpoints.ts';
 import GATES_JSON from '../../shared/circuitGates.json';
 import CITY_GATES_JSON from '../../shared/cityGates.json';
 import BEACH_GATES_JSON from '../../shared/beachGates.json';
+import ROUTE_GATES from '../../shared/routeGates.json';
 
 const GATES_BY_TRACK: Record<RoomTrack, Gate[]> = { valley: GATES_JSON as Gate[], city: CITY_GATES_JSON as Gate[], beach: BEACH_GATES_JSON as Gate[] };
 
@@ -48,6 +49,7 @@ interface Meta {
   laps: number;
   /** map (missing in rooms stored before maps existed = valley) */
   track?: RoomTrack;
+  route?: Route;
   startAt: number | null;
   /** when the last player left (0 = not empty) */
   emptySince: number;
@@ -78,7 +80,8 @@ export class Room extends DurableObject<Env> {
 
   /** checkpoint gates of the room's map */
   private get gates(): Gate[] {
-    return GATES_BY_TRACK[this.meta.track ?? 'valley'] ?? GATES_BY_TRACK.valley;
+    const track = this.meta.track ?? 'valley';
+    return this.meta.route ? ROUTE_GATES[track][this.meta.route - 1] : GATES_BY_TRACK[track];
   }
   private players = new Map<string, PlayerRec>();
   // in-memory only (fine to lose on hibernation)
@@ -175,6 +178,7 @@ export class Room extends DurableObject<Env> {
         if (!p.host) return this.fail(ws, 'not_host', false);
         if (this.meta.phase !== 'lobby') return;
         if (!isRoomTrack(m.track)) return this.fail(ws, 'bad_message', false);
+        this.meta.route = m.track === (this.meta.track ?? 'valley') ? nextRoute(this.meta.route ?? 0) : 0;
         this.meta.track = m.track;
         break;
       case 'start': {
@@ -510,6 +514,7 @@ export class Room extends DurableObject<Env> {
       phase: this.meta.phase,
       laps: this.meta.laps,
       track: this.meta.track ?? 'valley',
+      route: this.meta.route ?? 0,
       startAt,
       results: this.meta.phase === 'results' ? this.meta.results ?? null : null,
       endsAt: this.meta.phase === 'racing' && this.meta.firstFinishAt ? this.meta.firstFinishAt + FINISH_WINDOW_MS : null,
